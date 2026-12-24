@@ -48,6 +48,10 @@ if ($Lanzar) {
 
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
+# Los textos van con T, que los da en el idioma elegido. Los módulos y sus hilos lo miran en esta variable.
+Import-Module ([Management.Automation.WildcardPattern]::Escape("$PSScriptRoot\Idioma.psm1"))
+$env:MORECLAUDES_IDIOMA = Get-Idioma
+
 
 # ============ 2. PIEZAS DE WINDOWS ============
 # Lo poco que WPF no trae y hay que pedirle directamente a Windows.
@@ -206,7 +210,7 @@ function Receive-Trabajos {
         }
         elseif ((Get-Date) -gt $trabajo.Limite) {
             [void]$trabajo.PowerShell.BeginStop($null, $null)
-            $fallo = 'Está tardando demasiado en responder.'
+            $fallo = (T 'Está tardando demasiado en responder.')
         }
         else { continue }
 
@@ -234,6 +238,26 @@ function Get-TextoError($Registro) {
 $script:Mensajes = @{}
 $script:AvisosCerrados = @{}
 
+# Los textos escritos en el XAML, que están en español: de qué pieza son y en qué propiedad.
+function Get-Textos($Pieza) {
+    if ($Pieza -isnot [System.Windows.FrameworkElement]) { return }
+    $nombre = [System.Windows.Automation.AutomationProperties]::NameProperty
+    foreach ($propiedad in 'Text', 'Content', 'Header', 'ToolTip') {
+        if ($Pieza -is [System.Windows.Controls.TextBox] -or $Pieza.$propiedad -isnot [string] -or -not $Pieza.$propiedad) { continue }
+        @{ Pieza = $Pieza; Propiedad = $propiedad; Texto = $Pieza.$propiedad }
+    }
+    if ($Pieza.GetValue($nombre)) { @{ Pieza = $Pieza; Propiedad = $nombre; Texto = $Pieza.GetValue($nombre) } }
+    foreach ($hija in [System.Windows.LogicalTreeHelper]::GetChildren($Pieza)) { Get-Textos $hija }
+    if ($Pieza.ContextMenu) { Get-Textos $Pieza.ContextMenu }
+}
+
+# Los pone en el idioma elegido.
+function Set-Textos($Textos) {
+    foreach ($t in $Textos) {
+        if ($t.Propiedad -is [string]) { $t.Pieza.($t.Propiedad) = T $t.Texto } else { $t.Pieza.SetValue($t.Propiedad, (T $t.Texto)) }
+    }
+}
+
 # Crea una copia de una plantilla del XAML y devuelve sus piezas por nombre.
 function New-Pieza([string]$Plantilla) {
     $raiz = $ui.Ventana.FindResource($Plantilla).LoadContent()
@@ -242,6 +266,7 @@ function New-Pieza([string]$Plantilla) {
     foreach ($nombre in $script:Xaml.SelectNodes($dentro)) {
         $piezas[$nombre.Value] = [System.Windows.NameScope]::GetNameScope($raiz).FindName($nombre.Value)
     }
+    Set-Textos (Get-Textos $raiz)
     $piezas
 }
 
@@ -277,11 +302,13 @@ function Show-Mensaje {
     $m.CerrarMensaje.Tag = $Clave
     $m.CerrarMensaje.Add_Click({
         $script:AvisosCerrados[$this.Tag] = $true
-        Hide-Mensaje $this.Tag
+        $clave = $this.Tag
+        Start-Cambio { Hide-Mensaje $clave }
         [void]$ui.BotonAnadir.Focus()
     })
 
     $script:Mensajes[$Clave] = $m
+    Start-Entrada $m.Raiz 0 -8
     # Lo que necesita atención, arriba; los avisos, debajo.
     if ($Fallo -or $Fijo) { $ui.Mensajes.Children.Insert(0, $m.Raiz) } else { [void]$ui.Mensajes.Children.Add($m.Raiz) }
     if ($Fallo) { $ui.Zona.ScrollToTop() }
@@ -380,10 +407,17 @@ $script:Tarjetas = @{}           # Id de la cuenta -> piezas de su tarjeta
 $script:Sesiones = @{}           # Id de la cuenta -> lo último que se sabe de su sesión
 $script:Fichas = @{}             # Id de la cuenta -> su correo, su plan y lo que lleva gastado, en la app
 $script:UsosTerminal = @{}       # Id de la cuenta -> su uso según Claude Code, que además sabe cuándo se reinicia
+$script:Actualizando = @{}       # cuentas de las que se espera el uso tras pulsar «Actualizar usos»
+$script:SinActualizar = @()      # nombres de las que no han contestado
+$script:YaEntraron = @{}         # tarjetas que ya han hecho su animación de entrada
 $script:PedidoUso = @{}          # Id de la cuenta -> cuándo se le preguntó a Claude Code por última vez
 $script:FaltaTerminal = @{}      # Id de la cuenta -> $true si Claude Code no ha sabido decir su uso
 $script:PorReiniciar = @{}       # límites casi agotados -> de qué cuenta son y cuándo se reinician, para avisar
-$script:Ocupado = @{}            # botones que están haciendo algo
+$script:Ocupado = @{}            # botones que están haciendo algo -> desde cuándo
+$script:Listo = @{}              # botones de abrir que acaban de terminar bien
+$script:VanTodas = $false        # si se están abriendo todas en la app
+$script:Relojes = @{}            # lo que queda por hacer dentro de un momento
+$script:EnCambio = $false        # si se está cambiando algo sin animarlo
 $script:HayClaude = $null        # $null mientras no se sabe
 $script:HayEscritorio = $null    # $null mientras no se sabe
 $script:Modo = 'app'             # dónde se abren las cuentas: 'app' o 'terminal'
@@ -418,15 +452,222 @@ function Get-Inicial([string]$Nombre) {
 
 # Vuelve a crear todas las tarjetas. Hace falta al abrir y al añadir o quitar una cuenta;
 # para lo demás basta con Update-Tarjeta.
+# ---- Animaciones ----
+# Sin ellas si en Windows están quitados los efectos de animación, al hacer una captura y dentro de Start-Cambio.
+function Test-Movimiento { -not $Captura -and [System.Windows.SystemParameters]::ClientAreaAnimation }
+function Test-Animar { (Test-Movimiento) -and -not $script:EnCambio }
+
+# De -Desde a -Hasta, frenando al final (más cuanto mayor sea -Freno) o, con -Suave, también al empezar. Con -Espera se queda quieta en -Desde ese tiempo.
+function New-Animacion([double]$Desde, [double]$Hasta, [int]$Ms, [int]$Espera = 0, [double]$Freno = 3, [switch]$Suave) {
+    $a = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    $frenar = New-Object System.Windows.Media.Animation.PowerEase
+    $frenar.Power = $Freno
+    if ($Suave) { $frenar.EasingMode = 'EaseInOut' } else { $frenar.EasingMode = 'EaseOut' }
+    [void]$a.KeyFrames.Add((New-Object System.Windows.Media.Animation.DiscreteDoubleKeyFrame $Desde, ([timespan]::Zero)))
+    [void]$a.KeyFrames.Add((New-Object System.Windows.Media.Animation.DiscreteDoubleKeyFrame $Desde, ([timespan]::FromMilliseconds($Espera))))
+    [void]$a.KeyFrames.Add((New-Object System.Windows.Media.Animation.EasingDoubleKeyFrame $Hasta, ([timespan]::FromMilliseconds($Espera + $Ms)), $frenar))
+    $a.FillBehavior = 'Stop'      # al acabar manda el valor de verdad, que ya está puesto
+    $a
+}
+
+# Aparece poco a poco, subiendo unos píxeles.
+function Start-Entrada($Pieza, [int]$Espera = 0, [int]$Subida = 14) {
+    if (-not (Test-Animar)) { return }
+    $Pieza.RenderTransform = New-Object System.Windows.Media.TranslateTransform
+    $Pieza.BeginAnimation([System.Windows.UIElement]::OpacityProperty, (New-Animacion 0 1 320 $Espera))
+    $Pieza.RenderTransform.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, (New-Animacion $Subida 0 420 $Espera))
+}
+
+# El borde de la tarjeta toma el color de su cuenta mientras tiene el ratón encima o se está abriendo.
+function Set-BordeTarjeta([string]$Id, [bool]$Encima) {
+    $t = $script:Tarjetas[$Id]
+    if (-not $t) { return }
+    $color = $ui.Ventana.FindResource('Linea').Color
+    if ($Encima -or (Get-EstadoAbrir $Id)) { $color = $t.Color }
+    $ms = 0
+    if (Test-Animar) { $ms = 180 }
+    $a = New-Object System.Windows.Media.Animation.ColorAnimation $color, ([System.Windows.Duration][timespan]::FromMilliseconds($ms))
+    $t.Raiz.BorderBrush.BeginAnimation([System.Windows.Media.SolidColorBrush]::ColorProperty, $a)
+}
+
+# Cómo va el botón de abrir de una cuenta: 'abriendo', 'listo' o nada.
+function Get-EstadoAbrir([string]$Id) {
+    if ($script:Ocupado["abrir:$Id"] -or $script:Ocupado['todas']) { 'abriendo' }
+    elseif ($script:Listo["abrir:$Id"] -or $script:Listo['todas']) { 'listo' }
+    else { '' }
+}
+
+# Cambia el texto de un botón: el de antes sale por arriba y el nuevo entra por abajo.
+function Set-TextoBoton($Entra, $Sale, [string]$Texto) {
+    $antes = $Entra.Text
+    if ($antes -ceq $Texto) { return }
+    $Entra.Text = $Texto
+    if (-not $Entra.IsLoaded -or -not (Test-Animar)) { return }
+    $Sale.Text = $antes
+    $opacidad = [System.Windows.UIElement]::OpacityProperty
+    $altura = [System.Windows.Media.TranslateTransform]::YProperty
+    foreach ($pieza in $Entra, $Sale) { $pieza.RenderTransform = New-Object System.Windows.Media.TranslateTransform }
+    $Sale.BeginAnimation($opacidad, (New-Animacion 1 0 150))
+    $Sale.RenderTransform.BeginAnimation($altura, (New-Animacion 0 -12 220))
+    $Entra.BeginAnimation($opacidad, (New-Animacion 0 1 220 70))
+    $Entra.RenderTransform.BeginAnimation($altura, (New-Animacion 14 0 320 50))
+}
+
+# Un reflejo que recorre el botón mientras se abre la cuenta.
+function Set-Brillo($Pieza, [bool]$Si, $Color) {
+    if ($Si -eq [bool]$Pieza.Tag -or ($Si -and -not (Test-Movimiento))) { return }
+    $Pieza.Tag = $Si
+    if (-not $Si) { $Pieza.Background = $null; return }
+    $brocha = New-Object System.Windows.Media.LinearGradientBrush
+    $brocha.StartPoint = '0,0'
+    $brocha.EndPoint = '1,0'
+    foreach ($punto in @(0, 0.1), @(90, 0.5), @(0, 0.9)) {
+        $tono = [System.Windows.Media.Color]::FromArgb($punto[0], $Color.R, $Color.G, $Color.B)
+        $brocha.GradientStops.Add((New-Object System.Windows.Media.GradientStop $tono, $punto[1]))
+    }
+    $brocha.RelativeTransform = New-Object System.Windows.Media.TranslateTransform
+    $Pieza.Background = $brocha
+    $a = New-Animacion -0.85 0.9 1000 -Freno 1
+    $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $brocha.RelativeTransform.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $a)
+}
+
+# Una onda que sale de donde se ha pulsado y llena el botón. Sin -Desde, sale del centro.
+function Start-Onda($Pieza, $Color, $Desde) {
+    if (-not $Pieza.IsLoaded -or -not (Test-Animar)) { return }
+    if (-not $Desde) { $Desde = New-Object System.Windows.Point ($Pieza.ActualWidth / 2), ($Pieza.ActualHeight / 2) }
+    $brocha = New-Object System.Windows.Media.RadialGradientBrush
+    $brocha.MappingMode = 'Absolute'
+    $brocha.Center = $Desde
+    $brocha.GradientOrigin = $Desde
+    foreach ($punto in @(150, 0), @(150, 0.92), @(0, 1)) {
+        $tono = [System.Windows.Media.Color]::FromArgb($punto[0], $Color.R, $Color.G, $Color.B)
+        $brocha.GradientStops.Add((New-Object System.Windows.Media.GradientStop $tono, $punto[1]))
+    }
+    $Pieza.Background = $brocha
+    $radio = [math]::Max($Desde.X, $Pieza.ActualWidth - $Desde.X) * 1.15
+    foreach ($eje in 'RadiusXProperty', 'RadiusYProperty') {
+        $brocha.BeginAnimation([System.Windows.Media.RadialGradientBrush]::$eje, (New-Animacion 12 $radio 550))
+    }
+    $Pieza.BeginAnimation([System.Windows.UIElement]::OpacityProperty, (New-Animacion 1 0 450 200))
+}
+
+# Los colores de un botón de abrir: los suyos o, mientras abre, unos apagados, para que se note de un vistazo.
+function Set-ColorBoton($Boton, $Fondo, [bool]$Abriendo) {
+    $oscuro = $ui.Ventana.FindResource('SobreDestacado').Color
+    if ($Abriendo) { $Fondo = Join-Color $Fondo $ui.Ventana.FindResource('Tarjeta').Color 0.72 }
+    if ((Get-Contraste $Fondo $oscuro) -lt 4.5) { $Boton.Foreground = New-Pincel ([System.Windows.Media.Colors]::White) } else { $Boton.Foreground = New-Pincel $oscuro }
+    if ($Boton.Uid -eq "$Fondo") { return }
+    $antes = $Boton.Background.Color
+    $Boton.Uid = "$Fondo"
+    $Boton.Background = New-Object System.Windows.Media.SolidColorBrush $Fondo
+    if (-not $Boton.IsLoaded -or -not (Test-Animar)) { return }
+    $a = New-Object System.Windows.Media.Animation.ColorAnimation $antes, $Fondo, ([System.Windows.Duration][timespan]::FromMilliseconds(220))
+    $a.FillBehavior = 'Stop'
+    $Boton.Background.BeginAnimation([System.Windows.Media.SolidColorBrush]::ColorProperty, $a)
+}
+
+# La pastilla de cada selector se desliza hasta la opción elegida.
+function Update-Pastillas {
+    foreach ($par in @($ui.PastillaModo, $ui.ModoApp, $ui.ModoTerminal), @($ui.PastillaIdioma, $ui.IdiomaEN, $ui.IdiomaES)) {
+        $pastilla = $par[0]
+        $opcion = $par[1..2] | Where-Object { $_.IsChecked } | Select-Object -First 1
+        if (-not $opcion -or -not $opcion.ActualWidth) { continue }
+        $x = $opcion.TranslatePoint((New-Object System.Windows.Point 0, 0), $pastilla.Parent).X
+        $sitio = "$x $($opcion.ActualWidth)"
+        if ($pastilla.Tag -eq $sitio) { continue }
+        $mover = $pastilla.Tag -and (Test-Animar)      # la primera vez sale ya en su sitio
+        $pastilla.Tag = $sitio
+        $antesX = $pastilla.RenderTransform.X
+        $antesAncho = $pastilla.ActualWidth
+        $pastilla.RenderTransform.X = $x
+        $pastilla.Width = $opcion.ActualWidth
+        if ($mover) {
+            $pastilla.RenderTransform.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, (New-Animacion $antesX $x 320))
+            $pastilla.BeginAnimation([System.Windows.FrameworkElement]::WidthProperty, (New-Animacion $antesAncho $opcion.ActualWidth 320))
+        }
+    }
+}
+
+# Hace un cambio grande sin saltos: lo de antes queda en una foto encima, que se va mientras debajo ya está
+# lo nuevo. Con -Ola se borra de derecha a izquierda; si no, se desvanece. -Salvo es el selector que se ha
+# pulsado, que se mueve por su cuenta.
+function Start-Cambio([scriptblock]$Hacer, $Salvo, [switch]$Ola) {
+    if (-not $ui.Ventana.IsLoaded -or -not (Test-Animar)) { & $Hacer; return }
+    $foto = $ui.FotoCambio
+    $imagen = New-Foto ([System.Windows.PresentationSource]::FromVisual($ui.Ventana).CompositionTarget.TransformToDevice.M11)
+    $todo = New-Object System.Windows.Rect $ui.Lienzo.RenderSize
+    if ($Salvo) { Update-Pastillas }      # esta sí se mueve, y después de la foto
+    Start-Quieto { & $Hacer; $ui.Ventana.UpdateLayout() }
+
+    $foto.Source = $imagen
+    $foto.Clip = $null
+    if ($Salvo) {
+        $hueco = $Salvo.TransformToAncestor($ui.Lienzo).TransformBounds((New-Object System.Windows.Rect $Salvo.RenderSize))
+        $foto.Clip = New-Object System.Windows.Media.CombinedGeometry 'Exclude',
+            (New-Object System.Windows.Media.RectangleGeometry $todo), (New-Object System.Windows.Media.RectangleGeometry $hueco, 7, 7)
+    }
+    if ($Ola) {
+        $ms = 700
+        $mascara = New-Object System.Windows.Media.LinearGradientBrush
+        $mascara.StartPoint = '0,0'
+        $mascara.EndPoint = '1,0'
+        $mascara.GradientStops.Add((New-Object System.Windows.Media.GradientStop (ConvertTo-Color '#FF000000'), 0))
+        $mascara.GradientStops.Add((New-Object System.Windows.Media.GradientStop (ConvertTo-Color '#00000000'), 0.18))
+        $mascara.RelativeTransform = New-Object System.Windows.Media.TranslateTransform -0.18, 0
+        $foto.OpacityMask = $mascara
+        $foto.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+        $foto.Opacity = 1
+        $mascara.RelativeTransform.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, (New-Animacion 1 -0.18 $ms -Freno 1.6))
+    }
+    else {
+        $ms = 220
+        $foto.OpacityMask = $null
+        $foto.Opacity = 0
+        $foto.BeginAnimation([System.Windows.UIElement]::OpacityProperty, (New-Animacion 1 0 $ms))
+    }
+    Start-Despues 'cambio' $ms { $ui.FotoCambio.Source = $null }
+}
+
+# El icono de «Actualizar usos» gira mientras se espera, y termina la vuelta al acabar.
+function Set-Giro([bool]$Girar) {
+    if ($Girar -eq [bool]$script:Girando -or -not (Test-Animar)) { return }
+    $script:Girando = $Girar
+    $angulo = [System.Windows.Media.RotateTransform]::AngleProperty
+    $giro = $ui.IconoActualizar.RenderTransform
+    if ($Girar) {
+        $a = New-Object System.Windows.Media.Animation.DoubleAnimation 0, 360, ([System.Windows.Duration][timespan]::FromMilliseconds(1000))
+        $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $giro.BeginAnimation($angulo, $a)
+    }
+    else { $giro.BeginAnimation($angulo, (New-Animacion $giro.Angle 360 400)) }
+}
+
+# Lo que se haga dentro no se anima.
+function Start-Quieto([scriptblock]$Dentro) {
+    $estaba = $script:EnCambio
+    $script:EnCambio = $true
+    try { & $Dentro } finally { $script:EnCambio = $estaba }
+}
+
 function Show-Cuentas($Lista) {
     $script:Cuentas = @($Lista | Where-Object { $_ } | ForEach-Object { ConvertTo-Cuenta $_ })
     $script:Tarjetas.Clear()
     $ui.Tarjetas.Children.Clear()
+    $nuevas = 0
     foreach ($cuenta in $script:Cuentas) {
+        $conocida = $script:YaEntraron[$cuenta.Id]
         $t = New-Tarjeta $cuenta.Id
         $script:Tarjetas[$cuenta.Id] = $t
         [void]$ui.Tarjetas.Children.Add($t.Raiz)
-        Update-Tarjeta $cuenta.Id
+        # Solo la primera vez, una detrás de otra. Si la tarjeta ya estaba, la nueva sale tal cual, sin llenar otra vez sus barras.
+        if ($conocida) { Start-Quieto { Update-Tarjeta $cuenta.Id } }
+        else {
+            Update-Tarjeta $cuenta.Id
+            Start-Entrada $t.Raiz (70 * $nuevas)
+            $script:YaEntraron[$cuenta.Id] = $true
+            $nuevas++
+        }
     }
     Update-Ventana
     Set-AnchoVentana
@@ -440,7 +681,21 @@ function New-Tarjeta([string]$Id) {
                         'BotonEnlace', 'BotonReinicio', 'OpcionNombre', 'OpcionColor', 'OpcionQuitar') {
         $t[$nombre].Tag = $Id
     }
-    $t.BotonAbrir.Add_Click({ Open-Cuenta $this.Tag })
+    $t.Raiz.Tag = $Id
+    $t.Raiz.BorderBrush = New-Object System.Windows.Media.SolidColorBrush $ui.Ventana.FindResource('Linea').Color
+    $t.Raiz.Add_MouseEnter({ Set-BordeTarjeta $this.Tag $true })
+    $t.Raiz.Add_MouseLeave({ Set-BordeTarjeta $this.Tag $false })
+    $t.BotonAbrir.Add_Loaded({ $this.Template.FindName('Velo', $this).Background = [System.Windows.Media.Brushes]::White })
+    $t.SombraAbrir.Effect = New-Object System.Windows.Media.Effects.DropShadowEffect -Property @{ BlurRadius = 18; ShadowDepth = 5; Direction = 270; Opacity = 0.45 }
+    # La onda sale nada más apretar, sin esperar a soltar. Con el teclado no hay punto: sale del centro.
+    $t.BotonAbrir.Add_PreviewMouseLeftButtonDown({
+        $onda = $script:Tarjetas[$this.Tag].OndaAbrir
+        if ((Get-EstadoAbrir $this.Tag) -ne 'abriendo') { Start-Onda $onda ([System.Windows.Media.Colors]::White) $_.GetPosition($onda) }
+    })
+    $t.BotonAbrir.Add_Click({
+        if (-not $this.IsMouseOver -and (Get-EstadoAbrir $this.Tag) -ne 'abriendo') { Start-Onda $script:Tarjetas[$this.Tag].OndaAbrir ([System.Windows.Media.Colors]::White) }
+        Open-Cuenta $this.Tag
+    })
     $t.BotonReinicio.Add_Click({ Show-CuadroReinicio $this.Tag })
     $t.BotonEnlace.Add_Click({ Show-CuadroEnlace $this.Tag })
     $t.BotonCarpeta.Add_Click({ Edit-Carpeta $this.Tag })
@@ -509,29 +764,29 @@ function Update-Tarjeta([string]$Id) {
         $plan = $ficha.Perfil.Plan
     }
     elseif ($enApp) {
-        if ($cuenta.EsNormal) { $texto = 'Tu Claude de siempre' } else { $texto = 'En su propia ventana' }
+        if ($cuenta.EsNormal) { $texto = (T 'Tu Claude de siempre') } else { $texto = (T 'En su propia ventana') }
     }
-    elseif ($faltaClaude) { $texto = 'Falta Claude Code' }
+    elseif ($faltaClaude) { $texto = (T 'Falta Claude Code') }
     elseif ($iniciada) {
         $texto = [string]$sesion.Dato.Correo
-        if (-not $texto) { $texto = 'Sesión iniciada' }
+        if (-not $texto) { $texto = (T 'Sesión iniciada') }
         $plan = [string]$sesion.Dato.Plan
         $detalle = [string]$sesion.Dato.Detalle
     }
     elseif ($sinSesion) {
-        $texto = 'Falta iniciar sesión'
+        $texto = (T 'Falta iniciar sesión')
         $detalle = [string]$sesion.Dato.Detalle
     }
     elseif ($sesion -and $sesion.Fallo -and $script:HayClaude) {
-        $texto = 'No se ha podido comprobar la sesión'
+        $texto = (T 'No se ha podido comprobar la sesión')
         $detalle = $sesion.Fallo
     }
     else {
-        $texto = 'Comprobando la sesión…'
+        $texto = (T 'Comprobando la sesión…')
         $comprobando = $true
     }
-    if ($plan -and $plan -notlike 'Plan*') { $plan = 'Plan ' + $plan.Substring(0, 1).ToUpper() + $plan.Substring(1) }
-    if ($enApp -and $Id -eq (Get-MasLibre)) { $plan = (@($plan, 'La más libre ahora') | Where-Object { $_ }) -join ' · ' }
+    if ($plan -and $plan -notlike 'Plan*') { $plan = T 'Plan {0}' ($plan.Substring(0, 1).ToUpper() + $plan.Substring(1)) }
+    if ($enApp -and $Id -eq (Get-MasLibre)) { $plan = (@($plan, (T 'La más libre ahora')) | Where-Object { $_ }) -join '. ' }
     $t.TextoSesion.Text = $texto
     $t.Aro.Visibility = Get-Visibilidad $comprobando
     $t.TextoPlan.Text = $plan
@@ -542,7 +797,7 @@ function Update-Tarjeta([string]$Id) {
     # Carpeta. Detrás de cada barra va un espacio invisible para que la ruta pueda
     # partirse por ahí y se vea entera.
     $t.CajaCarpeta.Visibility = Get-Visibilidad (-not $enApp)
-    if ($cuenta.CarpetaTrabajo) { $carpeta = $cuenta.CarpetaTrabajo } else { $carpeta = 'Sin elegir' }
+    if ($cuenta.CarpetaTrabajo) { $carpeta = $cuenta.CarpetaTrabajo } else { $carpeta = (T 'Sin elegir') }
     $t.TextoCarpeta.Text = $carpeta.Replace('\', '\' + [char]0x200B)
 
     # Uso del plan. Hasta que se ha mirado una vez, no se dice nada.
@@ -554,22 +809,36 @@ function Update-Tarjeta([string]$Id) {
         # Un dato de hace rato se ve apagado, para no tomarlo por el de ahora.
         $viejo = ((Get-Date) - $uso.Fecha).TotalMinutes -ge 60
         if ($viejo) { $t.BarrasUso.Opacity = 0.45 } else { $t.BarrasUso.Opacity = 1 }
-        $t.TituloUsoSesion.Text = 'Sesión actual' + (Get-TextoReinicio $uso.ReinicioSesion ' (5 horas)')
-        $t.TituloUsoSemana.Text = 'Semana' + (Get-TextoReinicio $uso.ReinicioSemana '')
-        Set-BarraUso $t.BarraUsoSesion $t.TextoUsoSesion $uso.Sesion $color "Uso, $($t.TituloUsoSesion.Text): $($cuenta.Nombre)"
-        Set-BarraUso $t.BarraUsoSemana $t.TextoUsoSemana $uso.Semana $color "Uso, $($t.TituloUsoSemana.Text): $($cuenta.Nombre)"
+        $t.TituloUsoSesion.Text = (T 'Sesión actual') + (Get-TextoReinicio $uso.ReinicioSesion (T ' (5 horas)'))
+        $t.TituloUsoSemana.Text = (T 'Semana') + (Get-TextoReinicio $uso.ReinicioSemana '')
+        Set-BarraUso $t.BarraUsoSesion $t.TextoUsoSesion $uso.Sesion $color (T 'Uso, {0}: {1}' ($t.TituloUsoSesion.Text) ($cuenta.Nombre))
+        Set-BarraUso $t.BarraUsoSemana $t.TextoUsoSemana $uso.Semana $color (T 'Uso, {0}: {1}' ($t.TituloUsoSemana.Text) ($cuenta.Nombre))
         $t.TextoFechaUso.Text = Get-TextoFechaUso $uso.Fecha $viejo
     }
-    else { $t.TextoFechaUso.Text = 'El uso saldrá aquí después de abrir esta cuenta.' }
+    else { $t.TextoFechaUso.Text = (T 'El uso saldrá aquí después de abrir esta cuenta.') }
+
+    # Mientras se pregunta, no hace falta mandarle a hacer nada con el dato antiguo.
+    $preguntando = $uso -and $viejo -and @($script:Trabajos | Where-Object { $_.Orden -eq 'Get-UsoCuenta' -and $_.Para -eq $Id }).Count
+    if ($script:Actualizando[$Id] -or $preguntando) { $t.TextoFechaUso.Text = (T 'Actualizando…') }
 
     # Botones
-    $abriendo = $script:Ocupado["abrir:$Id"] -or $script:Ocupado['todas']
-    if ($abriendo) { $t.TextoAbrir.Text = 'Abriendo…' }
-    elseif ($sinSesion) { $t.TextoAbrir.Text = 'Iniciar sesión' }
-    else { $t.TextoAbrir.Text = 'Abrir' }
-    $t.BotonAbrir.IsEnabled = -not $abriendo -and -not $faltaClaude
-    $t.BotonAbrir.Background = New-Pincel $color
-    $t.BotonAbrir.Foreground = New-Pincel $encima
+    $estado = Get-EstadoAbrir $Id
+    if ($estado -eq 'abriendo') { $texto = (T 'Abriendo…') }
+    elseif ($estado) { $texto = (T 'Listo') }
+    elseif ($sinSesion) { $texto = (T 'Iniciar sesión') }
+    else { $texto = (T 'Abrir') }
+    Set-TextoBoton $t.TextoAbrir $t.SaleAbrir $texto
+    Set-Brillo $t.BrilloAbrir ($estado -eq 'abriendo') $color
+    $t.BotonAbrir.IsEnabled = -not $faltaClaude      # mientras abre no se apaga: Open-Cuenta no hace caso a más clics
+    Set-ColorBoton $t.BotonAbrir $color ($estado -eq 'abriendo')
+    $t.SombraAbrir.Background = New-Pincel $color
+    $t.SombraAbrir.Effect.Color = $color
+    $t.Color = $color
+    if ($t.Estado -ne $estado) {
+        $t.Estado = $estado
+        Set-BordeTarjeta $Id $t.Raiz.IsMouseOver
+        if ($estado -eq 'listo') { Start-Onda $t.OndaAbrir ([System.Windows.Media.Colors]::White) }
+    }
     $t.CampoNombre.SelectionBrush = New-Pincel $color
 
     # En la cuenta normal no hace falta, pero guarda el hueco para que los botones queden a la misma altura.
@@ -578,13 +847,13 @@ function Update-Tarjeta([string]$Id) {
     else { $t.BotonEnlace.Visibility = 'Visible' }
 
     # Lo que oye quien usa lector de pantalla: el botón y de qué cuenta es
-    Set-NombreAccesible $t.BotonAbrir "$($t.TextoAbrir.Text): $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonReinicio "¿Cuándo se reinicia?: $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonEnlace "¿Problemas para entrar?: $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonNombre "Cambiar nombre: $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonColor "Cambiar color: $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonCarpeta "Cambiar carpeta de trabajo: $($cuenta.Nombre)"
-    Set-NombreAccesible $t.BotonMas "Más opciones: $($cuenta.Nombre)"
+    Set-NombreAccesible $t.BotonAbrir (T '{0}: {1}' ($t.TextoAbrir.Text) ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonReinicio (T '¿Cuándo se reinicia?: {0}' ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonEnlace (T '¿Problemas para entrar?: {0}' ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonNombre (T 'Cambiar nombre: {0}' ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonColor (T 'Cambiar color: {0}' ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonCarpeta (T 'Cambiar carpeta de trabajo: {0}' ($cuenta.Nombre))
+    Set-NombreAccesible $t.BotonMas (T 'Más opciones: {0}' ($cuenta.Nombre))
     Set-NombreAccesible $t.TextoCarpeta $carpeta
 }
 
@@ -649,8 +918,8 @@ function Show-Reinicios {
         $cuenta = Get-CuentaDeLaLista $limite.Id
         # Si se reinicia la sesión pero la semana sigue agotada, todavía no se puede usar.
         if (-not $cuenta -or ($limite.Cual -eq 'Sesion' -and $script:PorReiniciar["$($limite.Id)|Semana"])) { continue }
-        if ($limite.Cual -eq 'Sesion') { $texto = 'Se ha reiniciado su límite de 5 horas.' } else { $texto = 'Se ha reiniciado su límite de la semana.' }
-        Show-Notificacion "«$($cuenta.Nombre)» vuelve a tener uso" $texto
+        if ($limite.Cual -eq 'Sesion') { $texto = (T 'Se ha reiniciado su límite de 5 horas.') } else { $texto = (T 'Se ha reiniciado su límite de la semana.') }
+        Show-Notificacion (T '«{0}» vuelve a tener uso' ($cuenta.Nombre)) $texto
     }
 }
 
@@ -675,21 +944,38 @@ function Show-Notificacion([string]$Titulo, [string]$Texto) {
     catch { }   # Sin notificación, la tarjeta lo enseña igual.
 }
 
-# « · se reinicia hoy, 23:50», o el otro texto si no se sabe.
+# «, se reinicia hoy, 23:50», o el otro texto si no se sabe.
 function Get-TextoReinicio($Cuando, [string]$SiNo) {
     if (-not $Cuando) { return $SiNo }
     $dias = ($Cuando.Date - (Get-Date).Date).Days
-    if ($dias -eq 0) { $dia = 'hoy' }
-    elseif ($dias -eq 1) { $dia = 'mañana' }
-    else { $dia = 'el ' + $Cuando.ToString('dddd d', [cultureinfo]'es-ES') }
-    " · se reinicia $dia, $($Cuando.ToString('HH:mm'))"
+    if ($dias -eq 0) { $dia = (T 'hoy') }
+    elseif ($dias -eq 1) { $dia = (T 'mañana') }
+    else { $dia = T 'el {0}' $Cuando.ToString('dddd d', [cultureinfo](T 'es-ES')) }
+    (T ', se reinicia {0}, {1}' $dia ($Cuando.ToString('HH:mm')))
 }
 
 # Una de las dos barras de uso. Sin porcentaje queda vacía y con una raya.
 function Set-BarraUso($Barra, $Texto, $Porcentaje, $Color, [string]$Nombre) {
     $casiLleno = $null -ne $Porcentaje -and $Porcentaje -ge 90
-    if ($null -eq $Porcentaje) { $Barra.Value = 0; $Texto.Text = '–'; $leido = 'sin datos recientes' }
-    else { $Barra.Value = $Porcentaje; $Texto.Text = "$Porcentaje %"; $leido = $Texto.Text }
+    $antes = $Barra.Value      # si aún se está moviendo, sigue desde donde vaya
+    if ($null -eq $Porcentaje) { $Barra.Value = 0; $Texto.Text = '–'; $leido = (T 'sin datos recientes') }
+    else {
+        $Barra.Value = $Porcentaje
+        $leido = (T '{0} %' $Porcentaje)
+        # El número va atado a la barra: sube con ella.
+        $propiedad = [System.Windows.Controls.TextBlock]::TextProperty
+        if (-not [System.Windows.Data.BindingOperations]::IsDataBound($Texto, $propiedad)) {
+            $atado = New-Object System.Windows.Data.Binding 'Value'
+            $atado.Source = $Barra
+            $atado.StringFormat = (T '{0} %').Replace('{0}', '{0:0}')
+            [void]$Texto.SetBinding($propiedad, $atado)
+        }
+    }
+    # La barra se llena hasta su sitio, pero solo si ha cambiado: esto se llama muchas veces.
+    if ($Barra.Tag -ne [int]$Porcentaje) {
+        $Barra.Tag = [int]$Porcentaje
+        if (Test-Animar) { $Barra.BeginAnimation([System.Windows.Controls.Primitives.RangeBase]::ValueProperty, (New-Animacion $antes ([int]$Porcentaje) 800)) }
+    }
     $Barra.Foreground = New-Pincel $Color
     if ($casiLleno) { $Texto.Foreground = $ui.Ventana.FindResource('Fallo') } else { $Texto.Foreground = $ui.Ventana.FindResource('Texto') }
     Set-NombreAccesible $Barra "$Nombre, $leido"
@@ -698,12 +984,12 @@ function Set-BarraUso($Barra, $Texto, $Porcentaje, $Color, [string]$Nombre) {
 # De cuándo es el dato. Si es viejo, cómo ponerlo al día.
 function Get-TextoFechaUso([datetime]$Fecha, [bool]$Viejo) {
     $minutos = [math]::Floor(((Get-Date) - $Fecha).TotalMinutes)
-    if ($minutos -lt 1) { return 'Actualizado ahora mismo' }
-    if (-not $Viejo) { return "Actualizado hace $minutos min" }
+    if ($minutos -lt 1) { return (T 'Actualizado ahora mismo') }
+    if (-not $Viejo) { return (T 'Actualizado hace {0} min' $minutos) }
     $dias = ((Get-Date).Date - $Fecha.Date).Days
-    if ($dias -eq 0) { $dia = 'hoy' } elseif ($dias -eq 1) { $dia = 'ayer' } else { $dia = $Fecha.ToString('dd/MM') }
+    if ($dias -eq 0) { $dia = (T 'hoy') } elseif ($dias -eq 1) { $dia = (T 'ayer') } else { $dia = $Fecha.ToString((T 'dd/MM'), [cultureinfo](T 'es-ES')) }
     # La app no lo apunta por usar la cuenta: lo hace al arrancar y con ese clic derecho.
-    "Dato antiguo: $dia, $($Fecha.ToString('HH:mm')). Para ponerlo al día, abre la cuenta y haz clic derecho en su icono de Claude, junto al reloj."
+    (T 'Dato antiguo: {0}, {1}. Para ponerlo al día, abre la cuenta y haz clic derecho en su icono de Claude, junto al reloj.' $dia ($Fecha.ToString('HH:mm')))
 }
 
 function Get-Visibilidad($Mostrar) { if ($Mostrar) { 'Visible' } else { 'Collapsed' } }
@@ -716,20 +1002,36 @@ function Set-NombreAccesible($Pieza, [string]$Texto) {
 function Update-Ventana {
     $cuantas = $script:Cuentas.Count
     $enApp = Test-EnApp
-    $ui.SelectorModo.Visibility = Get-Visibilidad ($cuantas -and $script:HayEscritorio)
+    $ui.GrupoModo.Visibility = Get-Visibilidad ($cuantas -and $script:HayEscritorio)
     $script:PintandoModo = $true     # para no tomarlo por un cambio del usuario
     $ui.ModoApp.IsChecked = $enApp
     $ui.ModoTerminal.IsChecked = -not $enApp
+    $ui.IdiomaEN.IsChecked = $env:MORECLAUDES_IDIOMA -eq 'en'
+    $ui.IdiomaES.IsChecked = $env:MORECLAUDES_IDIOMA -ne 'en'
     $script:PintandoModo = $false
+    Update-Pastillas
 
-    $sinAbrir = @($script:Cuentas | Where-Object { -not $script:Ocupado["abrir:$($_.Id)"] }).Count
-    $abriendo = [bool]$script:Ocupado['todas'] -or ($enApp -and $cuantas -and -not $sinAbrir)
-    if ($abriendo) { $ui.TextoAbrirTodas.Text = 'Abriendo…' }
-    elseif ($cuantas -gt 2) { $ui.TextoAbrirTodas.Text = 'Abrir todas' }
-    else { $ui.TextoAbrirTodas.Text = 'Abrir las dos' }
+    $ui.BotonActualizar.Visibility = Get-Visibilidad $enApp      # en la terminal no se enseña el uso
+    if ($script:Actualizando.Count) { $texto = (T 'Actualizando…') } else { $texto = (T 'Actualizar usos') }
+    Set-TextoBoton $ui.TextoActualizar $ui.SaleActualizar $texto
+    Set-Giro ([bool]$script:Actualizando.Count)
+    Set-NombreAccesible $ui.BotonActualizar $ui.TextoActualizar.Text
+
+    $estado = ''
+    if ($script:Ocupado['todas'] -or $script:VanTodas) { $estado = 'abriendo'; $texto = (T 'Abriendo…') }
+    elseif ($script:Listo['todas'] -or $script:Listo['conjunto']) { $estado = 'listo'; $texto = (T 'Listo') }
+    elseif ($cuantas -gt 2) { $texto = (T 'Abrir todas') }
+    else { $texto = (T 'Abrir las dos') }
+    # Mientras cambia el texto, el botón no cambia de ancho.
+    if (-not $estado) { $ui.CajaAbrirTodas.MinWidth = 0 }
+    elseif (-not $ui.CajaAbrirTodas.MinWidth) { $ui.CajaAbrirTodas.MinWidth = $ui.CajaAbrirTodas.ActualWidth }
+    Set-TextoBoton $ui.TextoAbrirTodas $ui.SaleAbrirTodas $texto
+    $claro = $ui.Ventana.FindResource('Destacado').Color
+    Set-Brillo $ui.BrilloAbrirTodas ($estado -eq 'abriendo') $claro
+    Set-ColorBoton $ui.BotonAbrirTodas $claro ($estado -eq 'abriendo')
     Set-NombreAccesible $ui.BotonAbrirTodas $ui.TextoAbrirTodas.Text
     $ui.BotonAbrirTodas.Visibility = Get-Visibilidad ($cuantas -ge 2)
-    $ui.BotonAbrirTodas.IsEnabled = -not $abriendo -and ($enApp -or $script:HayClaude -ne $false)
+    $ui.BotonAbrirTodas.IsEnabled = $enApp -or $script:HayClaude -ne $false
     $ui.TextoVacio.Visibility = Get-Visibilidad ($cuantas -eq 0)
 
     if ($cuantas) {
@@ -773,20 +1075,49 @@ function Set-AnchoVentana {
 # Lo que hace un botón: marcarse como ocupado, llamar a la función y, si falla, contarlo.
 function Invoke-Boton {
     param([string]$Clave, [string]$Orden, [hashtable]$Con = @{}, [string]$Id, [string]$Modulo = 'Motor')
-    $script:Ocupado[$Clave] = $true
+    if ($script:Ocupado[$Clave]) { return }
+    if ($script:Relojes[$Clave]) { $script:Relojes[$Clave].Stop() }
+    $script:Listo.Remove($Clave)
+    $script:Ocupado[$Clave] = Get-Date
     Hide-Mensaje $Clave
     Update-Todo
     Start-Trabajo $Orden -Con $Con -Modulo $Modulo -Para @{ Clave = $Clave; Id = $Id } -Bien {
         param($resultado, $para)
-        $script:Ocupado.Remove($para.Clave)
-        Update-Todo
+        if ($para.Clave -like 'reinicio:*') { $script:Ocupado.Remove($para.Clave); Update-Todo; return }
+        # Hay cuentas que abren al instante: se deja ver «Abriendo…» un momento, para que no sea un parpadeo.
+        $falta = 1100 - ((Get-Date) - $script:Ocupado[$para.Clave]).TotalMilliseconds
+        Start-Despues $para.Clave ([math]::Max(0, $falta)) {
+            $script:Ocupado.Remove($this.Tag)
+            $script:Listo[$this.Tag] = $true
+            # El botón grande acaba cuando ha acabado la última.
+            if ($script:VanTodas -and -not @($script:Ocupado.Keys -like 'abrir:*').Count) {
+                $script:VanTodas = $false
+                $script:Listo['conjunto'] = $true
+                Start-Despues 'conjunto' 2200 { $script:Listo.Remove('conjunto'); Update-Todo }
+            }
+            Update-Todo
+            Start-Despues $this.Tag 2200 { $script:Listo.Remove($this.Tag); Update-Todo }
+        }
     } -Mal {
         param($mensaje, $para)
         $script:Ocupado.Remove($para.Clave)
+        $script:VanTodas = $false
         Update-Todo
         $cuenta = Get-CuentaDeLaLista $para.Id
         Show-Mensaje $para.Clave $mensaje -Titulo $cuenta.Nombre -Fallo
     }
+}
+
+# Hace algo pasado un tiempo. Cada clave tiene un solo reloj: el nuevo quita el anterior.
+function Start-Despues([string]$Clave, [double]$Ms, [scriptblock]$Hacer) {
+    if ($script:Relojes[$Clave]) { $script:Relojes[$Clave].Stop() }
+    $reloj = New-Object System.Windows.Threading.DispatcherTimer
+    $reloj.Interval = [timespan]::FromMilliseconds($Ms)
+    $reloj.Tag = $Clave
+    $reloj.Add_Tick({ $this.Stop() })
+    $reloj.Add_Tick($Hacer)
+    $script:Relojes[$Clave] = $reloj
+    $reloj.Start()
 }
 
 function Update-Todo {
@@ -796,15 +1127,22 @@ function Update-Todo {
 
 # En la terminal, «Abrir» e «Iniciar sesión» son lo mismo: si falta la sesión, el motor la inicia allí.
 function Open-Cuenta([string]$Id) {
+    if ((Get-EstadoAbrir $Id) -eq 'abriendo') { return }
     if (-not (Test-EnApp)) { Invoke-Boton "abrir:$Id" 'Start-Cuenta' @{ Id = $Id } $Id; return }
     if (Test-PrimeraVez $Id) { Show-CuadroPrimeraVez $Id @($Id) } else { Open-EnApp $Id }
 }
 
 function Open-Todas {
+    if ($script:VanTodas) { return }
     if (-not (Test-EnApp)) { Invoke-Boton 'todas' 'Start-TodasLasCuentas'; return }
     $ids = @($script:Cuentas | ForEach-Object { $_.Id })
     $nueva = $ids | Where-Object { Test-PrimeraVez $_ } | Select-Object -First 1
-    if ($nueva) { Show-CuadroPrimeraVez $nueva $ids } else { foreach ($id in $ids) { Open-EnApp $id } }
+    if ($nueva) { Show-CuadroPrimeraVez $nueva $ids } else { Open-VariasEnApp $ids }
+}
+
+function Open-VariasEnApp([string[]]$Ids) {
+    if ($Ids.Count -gt 1) { $script:VanTodas = $true }
+    foreach ($id in $Ids) { Open-EnApp $id }
 }
 
 function Open-EnApp([string]$Id) {
@@ -824,13 +1162,34 @@ function Test-PrimeraVez([string]$Id) {
 function Set-ModoVentana([string]$Modo) {
     if ($script:Modo -eq $Modo) { return }
     $script:Modo = $Modo
-    Hide-Mensaje 'modo'
-    Update-Todo
+    Start-Cambio -Salvo $ui.CajaModo {
+        Hide-Mensaje 'modo'
+        Hide-Mensaje 'usos'
+        Update-Todo
+    }
     Request-Repaso
     Start-Trabajo 'Set-Modo' -Con @{ Modo = $Modo } -EnFila -Mal {
         param($mensaje)
         Show-Mensaje 'modo' $mensaje -Fallo
     }
+}
+
+# Cambia el idioma de todo y lo recuerda para la próxima vez.
+function Set-IdiomaVentana([string]$Idioma) {
+    if ($env:MORECLAUDES_IDIOMA -eq $Idioma) { return }
+    $env:MORECLAUDES_IDIOMA = $Idioma
+    Start-Cambio -Ola -Salvo $ui.CajaIdioma {
+        # Los avisos que sigan haciendo falta vuelven solos, ya en el otro idioma.
+        foreach ($clave in @($script:Mensajes.Keys)) { Hide-Mensaje $clave }
+        Set-Textos $script:TextosFijos
+        Initialize-Paleta
+        Show-Cuentas $script:Cuentas
+    }
+    Start-Trabajo 'Set-Idioma' -Con @{ Idioma = $Idioma } -EnFila -Mal {
+        param($mensaje)
+        Show-Mensaje 'idioma' $mensaje -Fallo
+    }
+    Read-Cuentas
 }
 
 # Guarda un cambio de la cuenta. Se pinta ya; si no se puede guardar, vuelve a como estaba.
@@ -839,8 +1198,7 @@ function Save-Cambio([string]$Id, [string]$Dato, [string]$Valor) {
     $anterior = $cuenta.$Dato
     if ($anterior -ceq $Valor) { return }
     $cuenta.$Dato = $Valor
-    Hide-Mensaje "cambio:$Id"
-    Update-Todo
+    Start-Cambio { Hide-Mensaje "cambio:$Id"; Update-Todo }
     Start-Trabajo 'Set-Cuenta' -Con @{ Id = $Id; $Dato = $Valor } -EnFila -Para @{ Id = $Id; Dato = $Dato; Anterior = $anterior } -Bien {
         param($resultado, $para)
         $cuenta = Get-CuentaDeLaLista $para.Id
@@ -876,7 +1234,7 @@ function Save-Nombre([string]$Id, [switch]$Descartar, [switch]$DevolverFoco) {
 
 function Edit-Carpeta([string]$Id) {
     $cuenta = Get-CuentaDeLaLista $Id
-    $elegida = Select-Carpeta "Carpeta de trabajo de $($cuenta.Nombre)" $cuenta.CarpetaTrabajo
+    $elegida = Select-Carpeta (T 'Carpeta de trabajo de {0}' ($cuenta.Nombre)) $cuenta.CarpetaTrabajo
     if ($elegida) { Save-Cambio $Id 'CarpetaTrabajo' $elegida }
 }
 
@@ -893,8 +1251,9 @@ function Show-Paleta([string]$Id) {
     Set-Foco $primera
 }
 
-# Las muestras de color solo se crean una vez, al arrancar.
+# Las muestras de color se crean al arrancar y al cambiar de idioma, por sus nombres.
 function Initialize-Paleta {
+    $ui.Colores.Children.Clear()
     foreach ($nombre in $script:Paleta.Keys) {
         $color = ConvertTo-Color $script:Paleta[$nombre]
         $marca = New-Object System.Windows.Controls.TextBlock
@@ -910,15 +1269,18 @@ function Initialize-Paleta {
         $muestra.BorderBrush = $muestra.Background
         $muestra.Foreground = $ui.Ventana.FindResource('SobreDestacado')
         $muestra.Content = $marca
-        $muestra.ToolTip = $nombre
+        $muestra.ToolTip = T $nombre
         $muestra.Tag = $script:Paleta[$nombre]
-        Set-NombreAccesible $muestra $nombre
+        Set-NombreAccesible $muestra (T $nombre)
         $muestra.Add_Click({
             $ui.Paleta.IsOpen = $false
             Save-Cambio $script:CuentaDePaleta 'Color' $this.Tag
         })
         [void]$ui.Colores.Children.Add($muestra)
     }
+}
+
+function Initialize-CierrePaleta {
     $ui.Colores.Add_PreviewKeyDown({ if ($_.Key -eq 'Escape') { $_.Handled = $true; $ui.Paleta.IsOpen = $false } })
     $ui.Paleta.Add_Closed({
         # Avisa con un poco de retraso: si ya se está cambiando un nombre, no se le quita el cursor.
@@ -962,6 +1324,7 @@ function Show-Cuadro {
     Show-FalloCuadro ''
     Update-Cuadro
     $ui.Velo.Visibility = 'Visible'
+    if (Test-Animar) { $ui.Velo.BeginAnimation([System.Windows.UIElement]::OpacityProperty, (New-Animacion 0 1 200)) }
     if ($ConCampo) { Set-Foco $ui.CuadroCampo }
     elseif ($Directo) { Set-Foco $ui.CuadroAceptar }
     else { Set-Foco $ui.CuadroCancelar }
@@ -971,7 +1334,7 @@ function Hide-Cuadro {
     if (-not $script:Cuadro) { return }
     $antes = $script:Cuadro.FocoAnterior
     $script:Cuadro = $null
-    $ui.Velo.Visibility = 'Collapsed'
+    Start-Cambio { $ui.Velo.Visibility = 'Collapsed' }
     $ui.CuadroCampo.Text = ''
     if ($antes -and $antes.IsVisible) { [void]$antes.Focus() } else { [void]$ui.BotonAnadir.Focus() }
 }
@@ -1015,8 +1378,8 @@ function Invoke-Cuadro {
 }
 
 function Show-CuadroAnadir {
-    Show-Cuadro -Titulo 'Añadir cuenta' -Texto 'Ponle un nombre para distinguirla. Luego inicias sesión con ella.' `
-        -Boton 'Añadir' -ConCampo -Pista 'Por ejemplo, Trabajo' -MaximoLetras 80 -AlAceptar {
+    Show-Cuadro -Titulo (T 'Añadir cuenta') -Texto (T 'Ponle un nombre para distinguirla. Luego inicias sesión con ella.') `
+        -Boton (T 'Añadir') -ConCampo -Pista (T 'Por ejemplo, Trabajo') -MaximoLetras 80 -AlAceptar {
             param($nombre)
             Invoke-Cuadro 'Add-Cuenta' @{ Nombre = $nombre } -RecargarCuentas
         }
@@ -1024,9 +1387,9 @@ function Show-CuadroAnadir {
 
 function Show-CuadroQuitar([string]$Id) {
     $cuenta = Get-CuentaDeLaLista $Id
-    Show-Cuadro -Titulo "¿Quitar «$($cuenta.Nombre)»?" `
-        -Texto 'Solo desaparece de esta lista. Sus datos no se borran: siguen guardados en este PC.' `
-        -Boton 'Quitar' -Para $Id -AlAceptar {
+    Show-Cuadro -Titulo (T '¿Quitar «{0}»?' ($cuenta.Nombre)) `
+        -Texto (T 'Solo desaparece de esta lista. Sus datos no se borran: siguen guardados en este PC.') `
+        -Boton (T 'Quitar') -Para $Id -AlAceptar {
             param($nada, $id)
             Invoke-Cuadro 'Remove-Cuenta' @{ Id = $id } -RecargarCuentas
         }
@@ -1037,22 +1400,22 @@ function Show-CuadroQuitar([string]$Id) {
 # abre en este PC, es la ventana normal la que enseña ese código.
 function Show-CuadroPrimeraVez([string]$Id, [string[]]$Abrir) {
     $cuenta = Get-CuentaDeLaLista $Id
-    $pasos = 'Se abrirá otra ventana de Claude. Entra en ella así:',
-        "1. Pulsa «Comenzar».`n2. Escribe el correo de esa cuenta. No uses el botón de Google.`n3. Abre el correo que te llegue y pulsa el enlace. Saldrá un código.`n4. En la ventana nueva, pulsa «Ingresa el código de verificación» y escríbelo.",
-        'Si abres el enlace en este PC, el código sale en tu Claude de siempre. Ahí pulsa «Copiar código», no «Inicia sesión aquí en su lugar».'
-    Show-Cuadro -Titulo "Entrar en «$($cuenta.Nombre)»" -Texto ($pasos -join "`n`n") -Boton 'Abrir' -Directo -Para $Abrir -AlAceptar {
+    $pasos = (T 'Se abrirá otra ventana de Claude. Entra en ella así:'),
+        (T "1. Pulsa «Comenzar».`n2. Escribe el correo de esa cuenta. No uses el botón de Google.`n3. Abre el correo que te llegue y pulsa el enlace. Saldrá un código.`n4. En la ventana nueva, pulsa «Ingresa el código de verificación» y escríbelo."),
+        (T 'Si abres el enlace en este PC, el código sale en tu Claude de siempre. Ahí pulsa «Copiar código», no «Inicia sesión aquí en su lugar».')
+    Show-Cuadro -Titulo (T 'Entrar en «{0}»' ($cuenta.Nombre)) -Texto ($pasos -join "`n`n") -Boton (T 'Abrir') -Directo -Para $Abrir -AlAceptar {
         param($nada, $ids)
         Hide-Cuadro
-        foreach ($id in $ids) { Open-EnApp $id }
+        Open-VariasEnApp $ids
     }
 }
 
 # La hora de reinicio solo la da Claude Code, y su inicio de sesión va aparte del de la app.
 function Show-CuadroReinicio([string]$Id) {
     $cuenta = Get-CuentaDeLaLista $Id
-    $pasos = 'Para saber a qué hora se reinicia tu uso, esta cuenta tiene que entrar también en la terminal. Es una sola vez y mirarlo no gasta uso.',
-        "1. Se abrirá una terminal y, desde ella, una ventana privada del navegador.`n2. Entra con la misma cuenta que usas en la app.`n3. Cuando termine, cierra la terminal y vuelve aquí. La hora saldrá en un minuto o dos."
-    Show-Cuadro -Titulo "¿Cuándo se reinicia «$($cuenta.Nombre)»?" -Texto ($pasos -join "`n`n") -Boton 'Iniciar sesión' -Directo -Para $Id -AlAceptar {
+    $pasos = (T 'Para saber a qué hora se reinicia tu uso, esta cuenta tiene que entrar también en la terminal. Es una sola vez y mirarlo no gasta uso.'),
+        (T "1. Se abrirá una terminal y, desde ella, una ventana privada del navegador.`n2. Entra con la misma cuenta que usas en la app.`n3. Cuando termine, cierra la terminal y vuelve aquí. La hora saldrá en un minuto o dos.")
+    Show-Cuadro -Titulo (T '¿Cuándo se reinicia «{0}»?' ($cuenta.Nombre)) -Texto ($pasos -join "`n`n") -Boton (T 'Iniciar sesión') -Directo -Para $Id -AlAceptar {
         param($nada, $id)
         Hide-Cuadro
         Invoke-Boton "reinicio:$id" 'Start-Cuenta' @{ Id = $id } $id
@@ -1065,9 +1428,9 @@ function Show-CuadroEnlace([string]$Id) {
     $copiado = ''
     try { $copiado = [System.Windows.Clipboard]::GetText().Trim() } catch { }
     if ($copiado -notmatch '^claude:\S+$') { $copiado = '' }
-    Show-Cuadro -Titulo "Entrar en «$($cuenta.Nombre)»" `
-        -Texto "Lo más fácil es entrar con el correo: pulsa el enlace que te llegue, copia el código que salga y escríbelo en la ventana de esta cuenta.`n`n¿Has entrado con Google y la ventana se ha quedado esperando? Copia en el navegador el enlace que abre Claude y pégalo aquí." `
-        -Boton 'Iniciar sesión' -ConCampo -Pista 'claude://…' -Valor $copiado -Para $cuenta.CarpetaEscritorio -AlAceptar {
+    Show-Cuadro -Titulo (T 'Entrar en «{0}»' ($cuenta.Nombre)) `
+        -Texto (T "Lo más fácil es entrar con el correo: pulsa el enlace que te llegue, copia el código que salga y escríbelo en la ventana de esta cuenta.`n`n¿Has entrado con Google y la ventana se ha quedado esperando? Copia en el navegador el enlace que abre Claude y pégalo aquí.") `
+        -Boton (T 'Iniciar sesión') -ConCampo -Pista 'claude://…' -Valor $copiado -Para $cuenta.CarpetaEscritorio -AlAceptar {
             param($enlace, $carpeta)
             Invoke-Cuadro 'Send-EnlaceEscritorio' @{ CarpetaDatos = $carpeta; Enlace = $enlace } -Modulo 'Escritorio'
         }
@@ -1110,7 +1473,7 @@ function Start-Repaso {
         $script:HayClaude = [bool]$resultado[0]
         if ($script:HayClaude -or (Test-EnApp)) { Hide-Mensaje 'claude' }
         elseif (-not $script:Mensajes['claude']) {
-            Show-Mensaje 'claude' 'Falta Claude Code, el programa con el que se abren las cuentas.' -Fijo -Boton 'Instalar' -AlPulsar { Install-Claude }
+            Show-Mensaje 'claude' (T 'Falta Claude Code, el programa con el que se abren las cuentas.') -Fijo -Boton (T 'Instalar') -AlPulsar { Install-Claude }
         }
         Update-Todo
     } -Mal {
@@ -1146,9 +1509,12 @@ function Read-Fichas {
 
 # Le pregunta a Claude Code el uso de una cuenta. Tarda unos segundos y no conviene repetirlo mucho,
 # así que se hace cada 10 minutos, o antes si mientras tanto se ha reiniciado un límite.
-function Read-UsoTerminal([string]$Id) {
+# Con -Ya se pregunta sin esperar, salvo que ya haya una pregunta en marcha.
+function Read-UsoTerminal([string]$Id, [switch]$Ya) {
+    if (@($script:Trabajos | Where-Object { $_.Orden -eq 'Get-UsoCuenta' -and $_.Para -eq $Id }).Count) { return }
     $ahora = Get-Date
     $antes = $script:PedidoUso[$Id]
+    if ($Ya) { $antes = $null }
     if ($antes) {
         $reiniciado = $false
         $uso = $script:UsosTerminal[$Id]
@@ -1159,7 +1525,7 @@ function Read-UsoTerminal([string]$Id) {
     }
     $script:PedidoUso[$Id] = $ahora
     # Si no contesta, se queda lo último que se supo, con su hora.
-    Start-Trabajo 'Get-UsoCuenta' -Con @{ Id = $Id } -Para $Id -Segundos 90 -Bien {
+    Start-Trabajo 'Get-UsoCuenta' -Con @{ Id = $Id } -Para $Id -Segundos 120 -Bien {
         param($resultado, $id)
         $uso = $resultado | Select-Object -First 1
         if ($uso) {
@@ -1168,8 +1534,35 @@ function Read-UsoTerminal([string]$Id) {
             Add-PorReiniciar $id $uso
         }
         $script:FaltaTerminal[$id] = -not $uso -and -not $script:UsosTerminal[$id]
+        Complete-Actualizar $id ([bool]$uso)
+        Update-Todo
+    } -Mal {
+        param($mensaje, $id)
+        Complete-Actualizar $id $false
         Update-Todo
     }
+}
+
+# El botón «Actualizar usos»: pregunta ahora mismo el uso de todas las cuentas.
+function Update-Usos {
+    if (-not (Test-EnApp) -or $script:Actualizando.Count -or -not $script:Cuentas.Count) { return }
+    Hide-Mensaje 'usos'
+    $script:SinActualizar = @()
+    foreach ($cuenta in $script:Cuentas) { $script:Actualizando[$cuenta.Id] = $true }
+    foreach ($cuenta in $script:Cuentas) { Read-UsoTerminal $cuenta.Id -Ya }
+    Read-Fichas
+    Update-Todo
+}
+
+# Apunta que una cuenta ya ha contestado. Con la última, dice cuáles no se han podido actualizar.
+function Complete-Actualizar([string]$Id, [bool]$Bien) {
+    if (-not $script:Actualizando[$Id]) { return }
+    $script:Actualizando.Remove($Id)
+    $cuenta = Get-CuentaDeLaLista $Id
+    if (-not $Bien -and $cuenta) { $script:SinActualizar += T '«{0}»' $cuenta.Nombre }
+    if ($script:Actualizando.Count -or -not $script:SinActualizar.Count) { return }
+    $texto = (T 'Esa cuenta tiene que haber entrado una vez en la terminal. Si ya lo hizo, prueba otra vez en un rato. También puedes hacer clic derecho en su icono de Claude, junto al reloj de Windows.')
+    Show-Mensaje 'usos' $texto -Titulo (T 'No se ha podido actualizar {0}' ($script:SinActualizar -join ', '))
 }
 
 # Mira si está la app de escritorio. Si falta, o falta Escritorio.psm1, solo se ofrece la terminal.
@@ -1211,7 +1604,7 @@ function Install-Claude {
     $boton.IsEnabled = $false
     Hide-Mensaje 'instalar'
     Start-Trabajo 'Install-ClaudeCode' -Bien {
-        Show-Mensaje 'claude' 'El instalador está abierto en otra ventana. Cuando termine, vuelve a esta.' -Fijo -Boton 'Instalar' -AlPulsar { Install-Claude }
+        Show-Mensaje 'claude' (T 'El instalador está abierto en otra ventana. Cuando termine, vuelve a esta.') -Fijo -Boton (T 'Instalar') -AlPulsar { Install-Claude }
     } -Mal {
         param($mensaje)
         if ($script:Mensajes['claude']) { $script:Mensajes['claude'].BotonMensaje.IsEnabled = $true }
@@ -1229,30 +1622,35 @@ function Read-Cuentas {
     Start-Trabajo 'Get-Cuentas' -EnFila -Bien {
         param($resultado)
         Hide-Mensaje 'cuentas'
-        $ui.TextoVacio.Text = 'Todavía no hay ninguna cuenta. Añade la primera para empezar.'
+        $ui.TextoVacio.Text = (T 'Todavía no hay ninguna cuenta. Añade la primera para empezar.')
         Show-Cuentas $resultado
         $script:CuentasLeidas = $true
         Request-Repaso
     } -Mal {
         param($mensaje)
-        $ui.TextoVacio.Text = 'No se han podido leer las cuentas.'
+        $ui.TextoVacio.Text = (T 'No se han podido leer las cuentas.')
         Update-Ventana
         $script:CuentasLeidas = $true
-        Show-Mensaje 'cuentas' $mensaje -Fallo -Fijo -Boton 'Reintentar' -AlPulsar { Read-Cuentas }
+        Show-Mensaje 'cuentas' $mensaje -Fallo -Fijo -Boton (T 'Reintentar') -AlPulsar { Read-Cuentas }
     }
 }
 
 
 # ============ 10. ARRANQUE ============
 
-# Dibuja la ventana en un PNG, a más tamaño del real para que se vea nítida.
-function Save-Captura([string]$Ruta) {
-    $ui.Ventana.UpdateLayout()
-    $escala = 1.5
+# La ventana tal como se ve, en una imagen.
+function New-Foto([double]$escala) {
     $foto = New-Object System.Windows.Media.Imaging.RenderTargetBitmap `
         ([int][math]::Ceiling($ui.Lienzo.ActualWidth * $escala)), ([int][math]::Ceiling($ui.Lienzo.ActualHeight * $escala)), `
         (96 * $escala), (96 * $escala), ([System.Windows.Media.PixelFormats]::Pbgra32)
     $foto.Render($ui.Lienzo)
+    $foto
+}
+
+# Dibuja la ventana en un PNG, a más tamaño del real para que se vea nítida.
+function Save-Captura([string]$Ruta) {
+    $ui.Ventana.UpdateLayout()
+    $foto = New-Foto 1.5
     $png = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
     $png.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($foto))
     $archivo = [System.IO.File]::Create($Ruta)
@@ -1277,7 +1675,7 @@ function Open-Ventana {
     if (-not $Captura) { $relojFichas.Start() }
     $script:Hilos = New-Hilos 6
     $script:HiloEnFila = New-Hilos 1
-    if (-not (Test-Path -LiteralPath $script:Modulos.Motor)) { throw 'Falta el archivo app\Motor.psm1. Copia otra vez la carpeta entera.' }
+    if (-not (Test-Path -LiteralPath $script:Modulos.Motor)) { throw (T 'Falta el archivo app\Motor.psm1. Copia otra vez la carpeta entera.') }
 
     # La ventana del XAML. $ui tiene todas sus piezas por nombre: $ui.BotonAnadir, $ui.Tarjetas...
     $script:Xaml = New-Object System.Xml.XmlDocument
@@ -1297,20 +1695,37 @@ function Open-Ventana {
     }
     catch { }   # sin esto la ventana funciona igual, con la barra de título de siempre
 
+    $script:TextosFijos = @(Get-Textos $ventana.Content)
+    Set-Textos $script:TextosFijos
     Initialize-Paleta
+    Initialize-CierrePaleta
+    $ui.BotonAbrirTodas.Add_PreviewMouseLeftButtonDown({
+        if (-not $script:VanTodas -and -not $script:Ocupado['todas']) { Start-Onda $ui.OndaAbrirTodas $ui.Ventana.FindResource('SobreDestacado').Color $_.GetPosition($ui.OndaAbrirTodas) }
+    })
     $ui.BotonAbrirTodas.Add_Click({ Open-Todas })
     $ui.BotonAnadir.Add_Click({ Show-CuadroAnadir })
+    $ui.BotonActualizar.Add_Click({ Update-Usos })
+    $ui.IdiomaEN.Add_Checked({ if (-not $script:PintandoModo) { Set-IdiomaVentana 'en' } })
+    $ui.IdiomaES.Add_Checked({ if (-not $script:PintandoModo) { Set-IdiomaVentana 'es' } })
     $ui.ModoApp.Add_Checked({ if (-not $script:PintandoModo) { Set-ModoVentana 'app' } })
     $ui.ModoTerminal.Add_Checked({ if (-not $script:PintandoModo) { Set-ModoVentana 'terminal' } })
+    foreach ($opcion in $ui.IdiomaEN, $ui.IdiomaES, $ui.ModoApp, $ui.ModoTerminal) { $opcion.Add_SizeChanged({ Update-Pastillas }) }
     $ui.CuadroAceptar.Add_Click({ Submit-Cuadro })
     $ui.CuadroCancelar.Add_Click({ Hide-Cuadro })
     $ui.CuadroCampo.Add_TextChanged({ Update-Cuadro })
+    $ui.Cuadro.Add_IsVisibleChanged({ if ($ui.Cuadro.IsVisible) { Start-Entrada $ui.Cuadro 0 10 } })
     $ui.Cuadro.Add_PreviewKeyDown({
         if ($_.Key -eq 'Escape') { $_.Handled = $true; Hide-Cuadro }
         elseif ($_.Key -eq 'Return' -and $ui.CuadroCampo.IsKeyboardFocused) { $_.Handled = $true; Submit-Cuadro }
     })
-    $ventana.Add_PreviewKeyDown({ if ($_.Key -eq 'F5') { $_.Handled = $true; Request-Repaso } })
-    $ui.Zona.Add_SizeChanged({ Set-Columnas })
+    $ventana.Add_PreviewKeyDown({ if ($_.Key -eq 'F5') { $_.Handled = $true; Request-Repaso; Update-Usos } })
+    $ui.Zona.Add_SizeChanged({
+        Set-Columnas
+        # En una ventana estrecha no cabe todo.
+        $ancha = $ui.Zona.ActualWidth -ge 560
+        $ui.CajaActualizar.Visibility = Get-Visibilidad $ancha
+        $ui.TextoAbrirEn.Visibility = Get-Visibilidad $ancha
+    })
     $ventana.Add_Activated({ Request-Repaso })
     $ventana.Add_SourceInitialized({
         if ('MoreClaudes.Windows' -as [type]) {
@@ -1331,7 +1746,7 @@ function Open-Ventana {
     # Si algo falla por sorpresa, se cuenta en la ventana en vez de cerrarla.
     $ventana.Dispatcher.Add_UnhandledException({
         $_.Handled = $true
-        Show-Mensaje 'ventana' $_.Exception.Message -Titulo 'Algo ha fallado en la ventana' -Fallo
+        Show-Mensaje 'ventana' $_.Exception.Message -Titulo (T 'Algo ha fallado en la ventana') -Fallo
     })
 
     if ($Captura) {
@@ -1366,7 +1781,7 @@ else {
     try { Open-Ventana }
     catch {
         # Sin ventana no hay otro sitio donde contarlo.
-        [void][System.Windows.MessageBox]::Show("No se ha podido abrir More Claudes.`n`n$(Get-TextoError $_)", 'More Claudes', 'OK', 'Error')
+        [void][System.Windows.MessageBox]::Show("$(T 'No se ha podido abrir More Claudes.')`n`n$(Get-TextoError $_)", 'More Claudes', 'OK', 'Error')
     }
 }
 # Termina sin esperar a las comprobaciones que hayan quedado a medias.

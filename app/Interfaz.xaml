@@ -68,6 +68,7 @@
         <!-- Botón normal. Al pasar el ratón se cubre con un velo del color de su texto,
              así sirve igual para botones oscuros, claros o del color de una cuenta. -->
         <Style x:Key="BotonNormal" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Foreground" Value="{StaticResource Texto}"/>
             <Setter Property="Background" Value="{StaticResource Boton}"/>
             <Setter Property="BorderBrush" Value="{StaticResource BotonLinea}"/>
@@ -80,8 +81,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Caja" CornerRadius="5" Background="{TemplateBinding Background}"
+                        <Border x:Name="Caja" CornerRadius="5" Background="{TemplateBinding Background}" RenderTransformOrigin="0.5,0.5"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
                             <Grid>
                                 <Border x:Name="Velo" CornerRadius="4" Background="{TemplateBinding Foreground}" Opacity="0"/>
                                 <ContentPresenter x:Name="Dentro" Margin="{TemplateBinding Padding}"
@@ -91,11 +93,32 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Velo" Property="Opacity" Value="0.08"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Velo" Storyboard.TargetProperty="Opacity" To="0.16" Duration="0:0:0.12"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Velo" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
+                            <!-- Al pulsarlo se hunde un poco -->
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Velo" Property="Opacity" Value="0.16"/>
                                 <Setter TargetName="Dentro" Property="Opacity" Value="0.8"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Caja" Storyboard.TargetProperty="RenderTransform.ScaleX" To="0.97" Duration="0:0:0.06"/>
+                                        <DoubleAnimation Storyboard.TargetName="Caja" Storyboard.TargetProperty="RenderTransform.ScaleY" To="0.93" Duration="0:0:0.06"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Caja" Storyboard.TargetProperty="RenderTransform.ScaleX" To="1" Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="Caja" Storyboard.TargetProperty="RenderTransform.ScaleY" To="1" Duration="0:0:0.15"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Caja" Property="Opacity" Value="0.4"/>
@@ -133,6 +156,7 @@
 
         <!-- Redondo: el círculo de cada cuenta y las muestras de color -->
         <Style x:Key="BotonRedondo" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="BorderThickness" Value="2"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource FocoRedondo}"/>
             <Setter Property="Template">
@@ -190,14 +214,16 @@
             </Setter>
         </Style>
 
-        <!-- Cada opción del selector de arriba -->
+        <!-- Cada opción de los selectores de arriba. La elegida la marca una pastilla que se desliza hasta ella. -->
         <Style x:Key="Opcion" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="14,5,14,6"/>
             <Setter Property="Foreground" Value="{StaticResource TextoSuave}"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource Foco}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Caja" CornerRadius="5" Padding="14,5,14,6" Background="Transparent"
+                        <Border x:Name="Caja" CornerRadius="5" Padding="{TemplateBinding Padding}" Background="Transparent"
                                 BorderBrush="Transparent" BorderThickness="1">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
@@ -206,8 +232,6 @@
                                 <Setter Property="Foreground" Value="{StaticResource Texto}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Caja" Property="Background" Value="{StaticResource Boton}"/>
-                                <Setter TargetName="Caja" Property="BorderBrush" Value="{StaticResource BotonLinea}"/>
                                 <Setter Property="Foreground" Value="{StaticResource Texto}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -238,6 +262,7 @@
             </Setter>
         </Style>
         <Style x:Key="MenuOpcion" TargetType="MenuItem">
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Foreground" Value="{StaticResource Texto}"/>
             <Setter Property="Template">
@@ -376,6 +401,14 @@
             </Style.Triggers>
         </Style>
 
+        <!-- Botones de abrir: el contenido ocupa todo el botón, porque debajo del texto van el reflejo y la onda -->
+        <Style x:Key="BotonAbrirLleno" TargetType="Button" BasedOn="{StaticResource BotonDestacado}">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        </Style>
+
         <!-- ============ 3. PLANTILLAS ============ -->
 
         <!-- La tarjeta de una cuenta. Los textos y el color los pone Interfaz.ps1. -->
@@ -511,10 +544,38 @@
                     </Border>
 
                     <!-- Abrirla, en la app o en la terminal -->
-                    <Button x:Name="BotonAbrir" Grid.Row="3" Style="{StaticResource BotonNormal}" BorderThickness="0"
-                            FontWeight="SemiBold" FontSize="15" MinHeight="42" Margin="0,18,0,0">
-                        <TextBlock x:Name="TextoAbrir" Text="Abrir"/>
-                    </Button>
+                    <Grid Grid.Row="3" Margin="0,18,0,0">
+                        <!-- Sombra del color de la cuenta, con el ratón encima -->
+                        <Border x:Name="SombraAbrir" CornerRadius="5">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Opacity" Value="0"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=BotonAbrir}" Value="True">
+                                            <DataTrigger.EnterActions>
+                                                <BeginStoryboard><Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
+                                                </Storyboard></BeginStoryboard>
+                                            </DataTrigger.EnterActions>
+                                            <DataTrigger.ExitActions>
+                                                <BeginStoryboard><Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.25"/>
+                                                </Storyboard></BeginStoryboard>
+                                            </DataTrigger.ExitActions>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <Button x:Name="BotonAbrir" Style="{StaticResource BotonAbrirLleno}" MinHeight="42">
+                            <Grid>
+                                <Border x:Name="BrilloAbrir" CornerRadius="5"/>
+                                <Border x:Name="OndaAbrir" CornerRadius="5" Opacity="0"/>
+                                <TextBlock x:Name="SaleAbrir" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="TextoAbrir" Text="Abrir" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Button>
+                    </Grid>
 
                     <!-- Ayuda para iniciar sesión en la segunda ventana de la app -->
                     <Button x:Name="BotonEnlace" Grid.Row="4" Style="{StaticResource BotonDiscreto}" Margin="0,6,0,-8"
@@ -558,16 +619,49 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <!-- Dónde se abren las cuentas. Solo sale si está la app de escritorio. -->
-            <StackPanel x:Name="SelectorModo" Orientation="Horizontal" Margin="20,12,20,4" Visibility="Collapsed">
-                <TextBlock Text="Abrir en" VerticalAlignment="Center" Margin="0,0,12,1" Foreground="{StaticResource TextoSuave}"/>
-                <Border CornerRadius="7" Padding="2" Background="#191919" BorderBrush="{StaticResource Linea}" BorderThickness="1">
+            <!-- Dónde se abren las cuentas (solo si está la app de escritorio), actualizar e idioma. -->
+            <DockPanel x:Name="SelectorModo" Margin="20,12,20,4" LastChildFill="False">
+                <Border x:Name="CajaIdioma" DockPanel.Dock="Right" CornerRadius="7" Padding="2" Margin="12,0,0,0" Background="#191919"
+                        BorderBrush="{StaticResource Linea}" BorderThickness="1" ToolTip="Idioma">
+                    <Grid>
+                        <Border x:Name="PastillaIdioma" Width="0" HorizontalAlignment="Left" CornerRadius="5" Background="{StaticResource Boton}"
+                                BorderBrush="{StaticResource BotonLinea}" BorderThickness="1">
+                            <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                        </Border>
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="IdiomaEN" GroupName="Idioma" Style="{StaticResource Opcion}" Padding="8,5,8,6" Content="EN" AutomationProperties.Name="English"/>
+                        <RadioButton x:Name="IdiomaES" GroupName="Idioma" Style="{StaticResource Opcion}" Padding="8,5,8,6" Content="ES" AutomationProperties.Name="Español" Margin="2,0,0,0"/>
+                    </StackPanel>
+                    </Grid>
+                </Border>
+                <Button x:Name="BotonActualizar" DockPanel.Dock="Right" Style="{StaticResource BotonDiscreto}" Margin="4,0,0,0"
+                        ToolTip="Actualizar usos (F5)" AutomationProperties.Name="Actualizar usos">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="IconoActualizar" Style="{StaticResource Icono}" Text="&#xE72C;" FontSize="14" RenderTransformOrigin="0.5,0.5">
+                            <TextBlock.RenderTransform><RotateTransform/></TextBlock.RenderTransform>
+                        </TextBlock>
+                        <Grid x:Name="CajaActualizar" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <TextBlock x:Name="SaleActualizar" Opacity="0"/>
+                            <TextBlock x:Name="TextoActualizar" Text="Actualizar usos"/>
+                        </Grid>
+                    </StackPanel>
+                </Button>
+                <StackPanel x:Name="GrupoModo" Orientation="Horizontal" Visibility="Collapsed">
+                <TextBlock x:Name="TextoAbrirEn" Text="Abrir en" VerticalAlignment="Center" Margin="0,0,12,1" Foreground="{StaticResource TextoSuave}"/>
+                <Border x:Name="CajaModo" CornerRadius="7" Padding="2" Background="#191919" BorderBrush="{StaticResource Linea}" BorderThickness="1">
+                    <Grid>
+                        <Border x:Name="PastillaModo" Width="0" HorizontalAlignment="Left" CornerRadius="5" Background="{StaticResource Boton}"
+                                BorderBrush="{StaticResource BotonLinea}" BorderThickness="1">
+                            <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                        </Border>
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="ModoApp" GroupName="Modo" Style="{StaticResource Opcion}" Content="App de Claude"/>
                         <RadioButton x:Name="ModoTerminal" GroupName="Modo" Style="{StaticResource Opcion}" Content="Terminal" Margin="2,0,0,0"/>
                     </StackPanel>
+                    </Grid>
                 </Border>
-            </StackPanel>
+                </StackPanel>
+            </DockPanel>
 
             <ScrollViewer x:Name="Zona" Grid.Row="1" Style="{StaticResource ZonaConBarra}">
                 <StackPanel x:Name="Columna" Margin="14,8,14,0">
@@ -579,12 +673,18 @@
             </ScrollViewer>
 
             <DockPanel x:Name="BarraInferior" Grid.Row="2" Margin="20,12,20,20">
-                <Button x:Name="BotonAbrirTodas" DockPanel.Dock="Right" Style="{StaticResource BotonDestacado}"
-                        MinHeight="44" Padding="18,8,22,8" FontSize="15" Margin="12,0,0,0">
-                    <StackPanel Orientation="Horizontal">
-                        <Image x:Name="DibujoAbrirTodas" Width="26" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TextoAbrirTodas" Text="Abrir las dos" VerticalAlignment="Center"/>
-                    </StackPanel>
+                <Button x:Name="BotonAbrirTodas" DockPanel.Dock="Right" Style="{StaticResource BotonAbrirLleno}" MinHeight="44" Margin="12,0,0,0">
+                    <Grid>
+                        <Border x:Name="BrilloAbrirTodas" CornerRadius="5"/>
+                        <Border x:Name="OndaAbrirTodas" CornerRadius="5" Opacity="0"/>
+                        <StackPanel Orientation="Horizontal" Margin="18,8,22,8">
+                            <Image x:Name="DibujoAbrirTodas" Width="26" Height="20" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                            <Grid x:Name="CajaAbrirTodas" VerticalAlignment="Center">
+                                <TextBlock x:Name="SaleAbrirTodas" Opacity="0" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="TextoAbrirTodas" Text="Abrir las dos" HorizontalAlignment="Center"/>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
                 </Button>
                 <Button x:Name="BotonAnadir" Style="{StaticResource BotonDiscreto}" HorizontalAlignment="Left" MinHeight="44"
                         Margin="-10,0,0,0" AutomationProperties.Name="Añadir cuenta">
@@ -630,5 +730,10 @@
                 </ScrollViewer>
             </Border>
         </Grid>
+
+        <!-- Foto de cómo estaba la ventana, que se va mientras debajo ya está lo nuevo. En un Canvas, para que no ocupe sitio. -->
+        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+            <Image x:Name="FotoCambio" Stretch="None"/>
+        </Canvas>
     </Grid>
 </Window>

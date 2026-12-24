@@ -1,26 +1,26 @@
-name: Algo no funciona
-description: Cuenta qué ha pasado
+name: Something doesn't work
+description: Tell us what happened (English or Spanish)
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Esta página es pública. Tapa los correos en las capturas y no pegues contraseñas, códigos ni claves.
+      value: This page is public. Hide the emails in your screenshots and do not paste passwords, codes or keys.
   - type: textarea
     id: que
     attributes:
-      label: ¿Qué ha pasado?
-      description: Qué hiciste, qué esperabas y qué salió. Si hubo un mensaje de error, cópialo.
+      label: What happened?
+      description: What you did, what you expected and what you got. If there was an error message, copy it.
     validations:
       required: true
   - type: dropdown
     id: donde
     attributes:
-      label: ¿Dónde abres las cuentas?
-      options: [App de Claude, Terminal, No llego a abrir More Claudes]
+      label: Where do you open the accounts?
+      options: [Claude app, Terminal, More Claudes doesn't open]
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Versión de Windows y de More Claudes
-      placeholder: Windows 11, More Claudes 1.2.0
+      label: Windows and More Claudes versions
+      placeholder: Windows 11, More Claudes 1.3.0

@@ -50,7 +50,7 @@ function Invoke-InicioSesion($Cuenta, [string]$Claude) {
     $turno = New-Object Threading.Mutex $false, 'Local\MoreClaudes-inicio-de-sesion'
     try { $mio = $turno.WaitOne(0) } catch { $mio = $true }    # la otra terminal se cerró a medias
     if (-not $mio) {
-        Write-Linea 'Se está iniciando sesión en otra cuenta. Cuando termine, seguimos con esta.' Yellow
+        Write-Linea (T 'Se está iniciando sesión en otra cuenta. Cuando termine, seguimos con esta.') Yellow
         try { [void]$turno.WaitOne() } catch { }
         Write-Host ''
     }
@@ -59,14 +59,14 @@ function Invoke-InicioSesion($Cuenta, [string]$Claude) {
     try {
         $navegador = Get-NavegadorPrivado
         while ($true) {
-            Write-Linea "«$($Cuenta.Nombre)» todavía no ha iniciado sesión."
+            Write-Linea (T '«{0}» todavía no ha iniciado sesión.' ($Cuenta.Nombre))
             if ($navegador) {
-                Write-Linea "Se abrirá $($navegador.Nombre) en una ventana privada: entra ahí con la cuenta de Claude que quieras usar aquí."
-                Write-Linea 'Si ya tienes otra ventana privada abierta, ciérrala antes, o entrarías con la cuenta que haya en ella.'
-                Write-Linea 'Si no se abre ninguna, copia el enlace que saldrá aquí debajo y pégalo tú en una ventana privada.'
+                Write-Linea (T 'Se abrirá {0} en una ventana privada: entra ahí con la cuenta de Claude que quieras usar aquí.' ($navegador.Nombre))
+                Write-Linea (T 'Si ya tienes otra ventana privada abierta, ciérrala antes, o entrarías con la cuenta que haya en ella.')
+                Write-Linea (T 'Si no se abre ninguna, copia el enlace que saldrá aquí debajo y pégalo tú en una ventana privada.')
             }
-            else { Write-Linea 'Copia el enlace que saldrá aquí debajo y pégalo en una ventana privada del navegador.' }
-            [void](Read-Respuesta 'Pulsa Intro para empezar.')
+            else { Write-Linea (T 'Copia el enlace que saldrá aquí debajo y pégalo en una ventana privada del navegador.') }
+            [void](Read-Respuesta (T 'Pulsa Intro para empezar.'))
             Write-Host ''
 
             Set-NavegadorPrivado $navegador
@@ -77,16 +77,16 @@ function Invoke-InicioSesion($Cuenta, [string]$Claude) {
             if ($estado.Iniciada) {
                 $otra = Get-CuentaRepetida $estado
                 if (-not $otra) {
-                    Write-Linea "Listo: «$($Cuenta.Nombre)» ha entrado como $($estado.Correo)." Green
-                    [void](Read-Respuesta 'Cierra ya la ventana privada y pulsa Intro para abrir Claude.')
+                    Write-Linea (T 'Listo: «{0}» ha entrado como {1}.' ($Cuenta.Nombre) ($estado.Correo)) Green
+                    [void](Read-Respuesta (T 'Cierra ya la ventana privada y pulsa Intro para abrir Claude.'))
                     return
                 }
-                Write-Linea "Ojo: has entrado como $($estado.Correo), la misma cuenta que «$($otra.Nombre)»." Yellow
-                $r = Read-Respuesta 'Cierra la ventana privada y pulsa Intro para entrar con otra, o escribe S para dejarlo así.'
-                if ($r -eq 's') { return }
+                Write-Linea (T 'Ojo: has entrado como {0}, la misma cuenta que «{1}».' ($estado.Correo) ($otra.Nombre)) Yellow
+                $r = Read-Respuesta (T 'Cierra la ventana privada y pulsa Intro para entrar con otra, o escribe S para dejarlo así.')
+                if ($r -eq (T 's')) { return }
             }
             else {
-                Write-Linea 'No se ha completado el inicio de sesión. Probamos otra vez.' Yellow
+                Write-Linea (T 'No se ha completado el inicio de sesión. Probamos otra vez.') Yellow
                 # Por si ha fallado el enlace corto, la próxima vez sale entero.
                 $env:CLAUDE_CODE_FULL_SIGN_IN_LINK = '1'
             }
@@ -103,7 +103,8 @@ function Invoke-InicioSesion($Cuenta, [string]$Claude) {
 
 try {
     if ($Config) { $env:MORECLAUDES_CONFIG = $Config }
-    Import-Module "$PSScriptRoot\Motor.psm1"
+    Import-Module "$PSScriptRoot\Idioma.psm1", "$PSScriptRoot\Motor.psm1"
+    $env:MORECLAUDES_IDIOMA = $idioma = Get-Idioma
     $cuenta = Get-CuentaPorId $Id
 
     # Entorno: fuera lo heredado y dentro la carpeta de esta cuenta.
@@ -122,10 +123,10 @@ try {
     [Environment]::CurrentDirectory = $carpeta
 
     Write-Cabecera $cuenta $carpeta
-    if ($falta) { Write-Linea "La carpeta «$($cuenta.CarpetaTrabajo)» ya no existe, así que se abre en tu carpeta de usuario." Yellow }
+    if ($falta) { Write-Linea (T 'La carpeta «{0}» ya no existe, así que se abre en tu carpeta de usuario.' ($cuenta.CarpetaTrabajo)) Yellow }
 
     $claude = Find-Claude
-    if (-not $claude) { throw 'Falta Claude Code en este PC. Instálalo desde la ventana de More Claudes y vuelve a probar.' }
+    if (-not $claude) { throw (T 'Falta Claude Code en este PC. Instálalo desde la ventana de More Claudes y vuelve a probar.') }
     # La copia que trae la app de escritorio la actualiza ella; que no intente actualizarse sola.
     if ($claude.Origen -eq 'app de escritorio') { $env:DISABLE_AUTOUPDATER = '1' }
 
@@ -134,7 +135,7 @@ try {
         if (-not $estado.Iniciada) { Invoke-InicioSesion $cuenta $claude.Ruta }
         else {
             $otra = Get-CuentaRepetida $estado
-            if ($otra) { Write-Linea "Ojo: «$($cuenta.Nombre)» y «$($otra.Nombre)» han entrado con la misma cuenta, $($estado.Correo). Para cambiar esta, escribe /logout, cierra la ventana y vuelve a abrirla." Yellow }
+            if ($otra) { Write-Linea (T 'Ojo: «{0}» y «{1}» han entrado con la misma cuenta, {2}. Para cambiar esta, escribe /logout, cierra la ventana y vuelve a abrirla.' ($cuenta.Nombre) ($otra.Nombre) ($estado.Correo)) Yellow }
         }
     }
     catch {
@@ -143,14 +144,15 @@ try {
         Set-NavegadorPrivado (Get-NavegadorPrivado)
     }
 
-    $env:MORECLAUDES_CONFIG = $null
+    $env:MORECLAUDES_CONFIG = $env:MORECLAUDES_IDIOMA = $null
     & $claude.Ruta
-    if ($LASTEXITCODE -notin 0, 130) { throw "Claude se ha cerrado con un error (código $LASTEXITCODE)." }
+    if ($LASTEXITCODE -notin 0, 130) { throw (T 'Claude se ha cerrado con un error (código {0}).' $LASTEXITCODE) }
     exit 0
 }
 catch {
     Write-Host ''
+    $env:MORECLAUDES_IDIOMA = $idioma
     Write-Linea $_.Exception.Message Red
-    [void](Read-Respuesta 'Pulsa Intro para cerrar.')
+    [void](Read-Respuesta (T 'Pulsa Intro para cerrar.'))
     exit 1
 }

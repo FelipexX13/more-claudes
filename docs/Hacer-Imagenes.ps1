@@ -17,7 +17,7 @@ function Write-Texto([string]$Ruta, [string]$Texto) {
 
 $cuentas = @(
     @{ id = 'cuenta1'; nombre = 'Personal'; color = '#D97757'; correo = 'ana@example.com'; tipo = 'claude_pro'; nivel = ''; sesion = 34; semana = 21; horas = 2; dias = 3 }
-    @{ id = 'cuenta2'; nombre = 'Trabajo'; color = '#6EA4EA'; correo = 'ana@empresa.example'; tipo = 'claude_max'; nivel = 'default_claude_max_5x'; sesion = 92; semana = 58; horas = 1; dias = 5 }
+    @{ id = 'cuenta2'; nombre = 'Work'; color = '#6EA4EA'; correo = 'ana@company.example'; tipo = 'claude_max'; nivel = 'default_claude_max_5x'; sesion = 92; semana = 58; horas = 1; dias = 5 }
 )
 
 $antes = @{}
@@ -47,7 +47,7 @@ if "%~1"=="auth" type "%SITIO%\estado.json"
 if "%~2"=="/usage" type "%SITIO%\uso.txt"
 exit /b 0
 '@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
-    Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
+    Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; idioma = 'en'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
 
     $env:USERPROFILE = $base
     $env:APPDATA = "$base\AppData\Roaming"

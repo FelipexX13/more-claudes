@@ -81,6 +81,9 @@ if exist "%SITIO%\estado.json" type "%SITIO%\estado.json"
 exit /b 0
 :uso
 if exist "%SITIO%\uso.txt" type "%SITIO%\uso.txt"
+if not exist "%SITIO%\apunte.json" exit /b 0
+copy /y "%SITIO%\apunte.json" "%SITIO%\.claude.json" >nul
+ping -n 40 127.0.0.1 >nul
 exit /b 0
 '@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 
@@ -106,7 +109,7 @@ $ajenas = @{
     CLAUDE_CONFIG_DIR = "$base\de otra cuenta"
 }
 
-$antes = @{ USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG }
+$antes = @{ USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; MORECLAUDES_IDIOMA = $env:MORECLAUDES_IDIOMA; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG }
 foreach ($nombre in $ajenas.Keys) { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
 
 try {
@@ -115,7 +118,8 @@ try {
     $env:LOCALAPPDATA = "$perfil\AppData\Local"
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
     foreach ($nombre in $ajenas.Keys) { [Environment]::SetEnvironmentVariable($nombre, $ajenas[$nombre]) }
-    Import-Module "$app\Motor.psm1", "$app\Escritorio.psm1" -Force -DisableNameChecking
+    $env:MORECLAUDES_IDIOMA = 'es'
+    Import-Module "$app\Idioma.psm1", "$app\Motor.psm1", "$app\Escritorio.psm1" -Force -DisableNameChecking
 
     Write-Host "`nLista de cuentas"
 
@@ -170,6 +174,40 @@ try {
         Assert-Falla { Get-Cuentas } 'mal escrito'
         Assert-Falla { Add-Cuenta -Nombre 'X' } 'mal escrito'
         Assert-Igual (Read-Texto $env:MORECLAUDES_CONFIG) '{ "cuentas": [ {'
+    }
+
+    Write-Host "`nIdiomas"
+
+    Test-Caso 'recuerda el idioma, y un archivo antiguo sigue en español' {
+        Reset-Cuentas
+        Assert-Igual (Get-Idioma) 'es'
+        Set-Idioma en
+        Set-Modo app
+        Assert-Igual (Get-Idioma) 'en'
+        $env:MORECLAUDES_IDIOMA = 'en'
+        Assert-Falla { Set-Cuenta -Id cuenta1 -Nombre '   ' } 'Enter a name'
+        $env:MORECLAUDES_IDIOMA = 'es'
+        Assert-Falla { Set-Cuenta -Id cuenta1 -Nombre '   ' } 'Escribe un nombre'
+    }
+    Test-Caso 'todos los textos están en inglés y con los mismos huecos' {
+        $ingles = & (Get-Module Idioma) { $script:Ingles }
+        $faltan = New-Object Collections.ArrayList
+        foreach ($archivo in Get-ChildItem "$app\*.ps*1") {
+            $arbol = [Management.Automation.Language.Parser]::ParseFile($archivo.FullName, [ref]$null, [ref]$null)
+            foreach ($orden in $arbol.FindAll({ param($a) $a -is [Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'T' }, $true)) {
+                $texto = $orden.CommandElements[1]
+                if ($texto -is [Management.Automation.Language.StringConstantExpressionAst] -and -not $ingles.ContainsKey($texto.Value)) { [void]$faltan.Add($texto.Value) }
+            }
+        }
+        [xml]$xaml = Read-Texto "$app\Interfaz.xaml"
+        foreach ($a in $xaml.SelectNodes("//@Text | //@Content | //@Header | //@ToolTip | //@*[name()='AutomationProperties.Name']")) {
+            if ($a.Value -cmatch '[a-z]{2}' -and $a.Value -notmatch '^\{' -and $a.Value -notin 'Terminal', 'English', 'Español' -and -not $ingles.ContainsKey($a.Value)) { [void]$faltan.Add($a.Value) }
+        }
+        if ($faltan.Count) { throw "Faltan en Idioma.psm1: $($faltan -join ' | ')" }
+        foreach ($texto in $ingles.Keys) {
+            $huecos = foreach ($t in $texto, $ingles[$texto]) { @([regex]::Matches($t, '\{\d\}').Value | Sort-Object) -join ' ' }
+            if ($huecos[0] -ne $huecos[1]) { throw "No coinciden los huecos de «$texto»." }
+        }
     }
 
     Write-Host "`nSesiones"
@@ -274,6 +312,21 @@ try {
         Assert-Igual $u.ReinicioSesion.ToString('yyyy-MM-dd HH:mm') "$anio-12-23 23:50"
         Assert-Igual $u.ReinicioSemana.ToString('yyyy-MM-dd HH:mm') "$($anio + 1)-01-02 04:00"
     }
+    Test-Caso 'lee el uso que apunta Claude Code sin esperar a que termine' {
+        $ahora = [DateTimeOffset]::Now
+        $apunte = '{{ "projects": {{ "C:/a": {{}}, "c:/a": {{}} }}, "oauthAccount": {{ "accountUuid": "a", "organizationUuid": "o" }}, "cachedUsageUtilization": {{ "accountUuid": "{0}", "fetchedAtMs": {1}, "utilization": {{ "five_hour": {{ "utilization": 32.7, "resets_at": "2030-12-24T04:50:00+00:00" }}, "seven_day": {{ "utilization": 0, "resets_at": null }} }} }} }}'
+        Write-Texto "$config2\apunte.json" ($apunte -f 'a', $ahora.AddMinutes(1).ToUnixTimeMilliseconds())
+        $reloj = [Diagnostics.Stopwatch]::StartNew()
+        $u = Get-UsoCuenta cuenta2
+        if ($reloj.Elapsed.TotalSeconds -gt 15) { throw "Ha tardado $([int]$reloj.Elapsed.TotalSeconds) segundos." }
+        Assert-Igual $u.Sesion, $u.Semana, $u.Organizacion 32, 0, 'o'
+        Assert-Igual $u.ReinicioSesion.ToUniversalTime().ToString('yyyy-MM-dd HH:mm') '2030-12-24 04:50'
+        # Un apunte de otra cuenta no vale: queda lo que diga /usage.
+        Remove-Item -LiteralPath "$config2\apunte.json"
+        Write-Texto "$config2\.claude.json" ($apunte -f 'otra', $ahora.ToUnixTimeMilliseconds())
+        Assert-Igual (Get-UsoCuenta cuenta2).Sesion 23
+        Remove-Item -LiteralPath "$config2\.claude.json"
+    }
     Test-Caso 'sin sesión en la terminal no hay uso ni error' {
         Write-Texto "$config2\uso.txt" 'Total cost: $0.0000'
         Assert-Igual @(Get-UsoCuenta cuenta2).Count 0
@@ -319,7 +372,7 @@ try {
 }
 finally {
     foreach ($nombre in $antes.Keys) { [Environment]::SetEnvironmentVariable($nombre, $antes[$nombre]) }
-    Remove-Module Motor, Escritorio -ErrorAction SilentlyContinue
+    Remove-Module Motor, Escritorio, Idioma -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }
 

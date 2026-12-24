@@ -13,10 +13,11 @@
       cambiar la cuenta de la normal.
   Send-EnlaceEscritorio entrega el enlace a la ventana que toca.
 
-  Los errores se lanzan en español sencillo, porque la ventana los enseña tal cual.
+  Los errores se lanzan con palabras sencillas y en el idioma elegido, porque la ventana los enseña tal cual.
 #>
 
 $ErrorActionPreference = 'Stop'
+Import-Module ([Management.Automation.WildcardPattern]::Escape("$PSScriptRoot\Idioma.psm1"))
 
 # Identidad del paquete de Claude en Windows. Es igual en todos los PC y versiones.
 $FamiliaPaquete = 'Claude_pzs8sxrjxfjjc'
@@ -41,19 +42,19 @@ function ConvertTo-RutaCompleta([string]$Ruta) {
         catch { }   # Tiene caracteres que Windows no admite: se avisa abajo.
     }
     if ($completa.Length -lt 4) {   # Vacía, o solo la unidad («C:»).
-        throw "Esta carpeta no vale: «$Ruta». Tiene que ser una ruta completa, como C:\Users\Ana\Claude2."
+        throw (T 'Esta carpeta no vale: «{0}». Tiene que ser una ruta completa, como C:\Users\Ana\Claude2.' $Ruta)
     }
     $completa
 }
 
 function Resolve-CarpetaDatos([string]$Carpeta) {
-    if (-not $Carpeta) { throw 'Falta indicar en qué carpeta se guardan los datos de esta cuenta.' }
+    if (-not $Carpeta) { throw (T 'Falta indicar en qué carpeta se guardan los datos de esta cuenta.') }
     $completa = ConvertTo-RutaCompleta $Carpeta
 
     # La app busca datos antiguos por el nombre de la carpeta. Si se llamara «Claude»,
     # encontraría los de la cuenta normal.
     if ((Split-Path $completa -Leaf) -eq 'Claude') {
-        throw 'La carpeta de datos de la segunda cuenta no puede llamarse «Claude», porque la app la confundiría con la de tu cuenta normal. Ponle otro nombre.'
+        throw (T 'La carpeta de datos de la segunda cuenta no puede llamarse «Claude», porque la app la confundiría con la de tu cuenta normal. Ponle otro nombre.')
     }
     $completa
 }
@@ -85,7 +86,7 @@ function Start-ProcesoClaude([string]$Argumentos, [string]$CarpetaConfig) {
     }
 
     try { [void][System.Diagnostics.Process]::Start($inicio) }
-    catch { throw "Windows no ha podido abrir Claude: $($_.Exception.GetBaseException().Message)" }
+    catch { throw (T 'Windows no ha podido abrir Claude: {0}' ($_.Exception.GetBaseException().Message)) }
 }
 
 
@@ -126,7 +127,7 @@ function Get-EscritorioClaude {
     }
 
     $motivo = ''
-    if (-not $ruta) { $motivo = 'La app de escritorio de Claude no está instalada en este PC. Descárgala en claude.com/download.' }
+    if (-not $ruta) { $motivo = (T 'La app de escritorio de Claude no está instalada en este PC. Descárgala en claude.com/download.') }
 
     [pscustomobject]@{
         Disponible = [bool]$ruta
@@ -158,7 +159,7 @@ function Start-EscritorioCuenta {
     $limite = (Get-Date).AddSeconds($EsperaMaxima)
     while (-not (Test-EscritorioAbierto $carpeta)) {
         if ((Get-Date) -gt $limite) {
-            throw 'Claude no se ha abierto con los datos de esta cuenta. Si ves una ventana de Claude, es la de tu cuenta normal: no cambies ahí de cuenta.'
+            throw (T 'Claude no se ha abierto con los datos de esta cuenta. Si ves una ventana de Claude, es la de tu cuenta normal: no cambies ahí de cuenta.')
         }
         Start-Sleep -Milliseconds 300
     }
@@ -175,12 +176,12 @@ function Send-EnlaceEscritorio {
     # Sin espacios, comillas ni barras invertidas, el enlace no puede colar otros argumentos.
     $limpio = $Enlace.Trim().Trim('"', "'")
     if ($limpio -notmatch '^claude://[^\s"\\]+$') {
-        throw 'Eso no es un enlace de Claude. Copia el enlace entero: empieza por claude:// y no lleva espacios.'
+        throw (T 'Eso no es un enlace de Claude. Copia el enlace entero: empieza por claude:// y no lleva espacios.')
     }
 
     $carpeta = Resolve-CarpetaDatos $CarpetaDatos
     if (-not (Test-EscritorioAbierto $carpeta)) {
-        throw 'La ventana de esta cuenta no está abierta. Ábrela, pide ahí el inicio de sesión y pega después el enlace.'
+        throw (T 'La ventana de esta cuenta no está abierta. Ábrela, pide ahí el inicio de sesión y pega después el enlace.')
     }
 
     # Lo que va detrás de -- es el enlace, igual que cuando lo abre Windows.

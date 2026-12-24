@@ -19,7 +19,8 @@ USARLA
 
 Si te atascas al entrar, pulsa "¿Problemas para entrar?".
 
-Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color.
+Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color. El idioma se
+cambia arriba a la derecha: EN es inglés y ES, español.
 
 
 CORREO, PLAN Y CUÁNTO LLEVAS GASTADO
@@ -40,6 +41,9 @@ Para ver a qué hora se reinicia cada límite, esa cuenta tiene que entrar una v
 terminal: pulsa "¿Cuándo se reinicia?" en su tarjeta y entra con la misma cuenta. Luego
 puedes cerrar la terminal. Desde entonces el uso se actualiza solo cada 10 minutos, sin
 el clic derecho. Mirarlo no gasta uso.
+
+Si no quieres esperar, pulsa "Actualizar usos", arriba a la derecha, o la tecla F5. Tarda
+unos segundos.
 
 Si una cuenta llega al 95 % o más, Windows te avisa cuando se reinicie. Para eso deja More
 Claudes abierto, con "App de Claude" elegido arriba; puede estar minimizado.

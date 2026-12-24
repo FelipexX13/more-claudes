@@ -10,6 +10,7 @@
 #>
 
 $ErrorActionPreference = 'Stop'
+Import-Module ([Management.Automation.WildcardPattern]::Escape("$PSScriptRoot\Idioma.psm1"))
 
 $script:PowerShell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 
@@ -47,27 +48,27 @@ function Get-Motivo($ErrorCapturado) {
 
 function Read-Datos {
     $ruta = Get-RutaCuentas
-    if (-not (Test-Path -LiteralPath $ruta)) { return ($script:DatosIniciales | ConvertFrom-Json) }
+    if (-not (Test-Path -LiteralPath $ruta)) { return ($script:DatosIniciales.Replace('"Cuenta ', "`"$(T 'Cuenta') ") | ConvertFrom-Json) }
 
     try {
         # Si no es UTF-8 (guardado con otro editor), se lee con la codificación de Windows.
         try { $texto = [IO.File]::ReadAllText($ruta, (New-Object Text.UTF8Encoding $false, $true)) }
         catch [Text.DecoderFallbackException] { $texto = [IO.File]::ReadAllText($ruta, [Text.Encoding]::Default) }
     }
-    catch { throw "No se puede leer «$ruta». $(Get-Motivo $_)" }
+    catch { throw (T 'No se puede leer «{0}». {1}' $ruta (Get-Motivo $_)) }
 
     $datos = $null
     try { $datos = $texto | ConvertFrom-Json } catch { }
     if (-not $datos -or -not $datos.PSObject.Properties['cuentas']) {
-        throw "El archivo de cuentas está mal escrito: quizá le falte una coma o unas comillas, o una ruta tenga una sola barra (se escriben dobles: C:\\Carpeta). Corrígelo, o bórralo para empezar de cero. Está en «$ruta»."
+        throw (T 'El archivo de cuentas está mal escrito: quizá le falte una coma o unas comillas, o una ruta tenga una sola barra (se escriben dobles: C:\\Carpeta). Corrígelo, o bórralo para empezar de cero. Está en «{0}».' $ruta)
     }
 
     $vistos = @{}
     foreach ($cuenta in @($datos.cuentas | Where-Object { $_ })) {
         $id = "$($cuenta.id)"
         # El id da nombre a la carpeta de la cuenta, así que solo admite letras sencillas.
-        if ($id -notmatch '^[A-Za-z0-9_-]{1,40}$') { throw "En cuentas.json hay una cuenta con el id «$id». Usa solo letras sin tilde, números, guiones y guiones bajos." }
-        if ($vistos[$id]) { throw "En cuentas.json hay dos cuentas con el id «$id». Cambia uno de los dos." }
+        if ($id -notmatch '^[A-Za-z0-9_-]{1,40}$') { throw (T 'En cuentas.json hay una cuenta con el id «{0}». Usa solo letras sin tilde, números, guiones y guiones bajos.' $id) }
+        if ($vistos[$id]) { throw (T 'En cuentas.json hay dos cuentas con el id «{0}». Cambia uno de los dos.' $id) }
         $vistos[$id] = $true
     }
     $datos
@@ -75,6 +76,8 @@ function Read-Datos {
 
 function Save-Datos($Datos) {
     $ruta = Get-RutaCuentas
+    # Se apunta siempre, porque un archivo sin idioma es de cuando la app solo estaba en español.
+    if (-not $Datos.PSObject.Properties['idioma']) { Set-Campo $Datos 'idioma' (Get-Idioma) }
     $texto = (ConvertTo-JsonLegible $Datos) + "`r`n"
     $nuevo = "$ruta.nuevo"
     try {
@@ -87,7 +90,7 @@ function Save-Datos($Datos) {
     catch {
         $motivo = Get-Motivo $_
         Remove-Item -LiteralPath $nuevo -Force -ErrorAction SilentlyContinue
-        throw "No se han podido guardar los cambios en «$ruta». Comprueba que ni el archivo ni la carpeta estén protegidos. $motivo"
+        throw (T 'No se han podido guardar los cambios en «{0}». Comprueba que ni el archivo ni la carpeta estén protegidos. {1}' $ruta $motivo)
     }
 }
 
@@ -138,13 +141,13 @@ function Set-Campo($Objeto, [string]$Campo, $Valor) {
 
 function Confirm-Nombre([string]$Nombre) {
     $n = ($Nombre -replace '[\x00-\x1f]', ' ').Trim()
-    if (-not $n) { throw 'Escribe un nombre para la cuenta.' }
-    if ($n.Length -gt 40) { throw 'Ese nombre es demasiado largo: como mucho, 40 letras.' }
+    if (-not $n) { throw (T 'Escribe un nombre para la cuenta.') }
+    if ($n.Length -gt 40) { throw (T 'Ese nombre es demasiado largo: como mucho, 40 letras.') }
     $n
 }
 
 function Confirm-Color([string]$Color) {
-    if ($Color -notmatch '^#[0-9A-Fa-f]{6}$') { throw "El color «$Color» no vale. Tiene que ser como #D97757." }
+    if ($Color -notmatch '^#[0-9A-Fa-f]{6}$') { throw (T 'El color «{0}» no vale. Tiene que ser como #D97757.' $Color) }
     $Color.ToUpperInvariant()
 }
 
@@ -181,7 +184,7 @@ function Get-Cuentas {
 
 function Get-CuentaPorId([string]$Id) {
     $cuenta = Get-Cuentas | Where-Object { $_.Id -eq $Id }
-    if (-not $cuenta) { throw "Ya no hay ninguna cuenta «$Id» en la lista." }
+    if (-not $cuenta) { throw (T 'Ya no hay ninguna cuenta «{0}» en la lista.' $Id) }
     $cuenta
 }
 
@@ -237,8 +240,8 @@ function Set-Cuenta {
         if (-not $carpeta) { $carpeta = Expand-Ruta $env:USERPROFILE }
         # Si la carpeta es la de antes no se comprueba: se puede cambiar el nombre aunque ya no exista.
         if ($carpeta -ne $antes.CarpetaTrabajo) {
-            if ($carpeta -notmatch '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)') { throw "Escribe la ruta completa de la carpeta, por ejemplo C:\Proyectos. «$CarpetaTrabajo» no lo es." }
-            if (-not (Test-Path -LiteralPath $carpeta -PathType Container)) { throw "La carpeta «$carpeta» no existe." }
+            if ($carpeta -notmatch '^([A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)') { throw (T 'Escribe la ruta completa de la carpeta, por ejemplo C:\Proyectos. «{0}» no lo es.' $CarpetaTrabajo) }
+            if (-not (Test-Path -LiteralPath $carpeta -PathType Container)) { throw (T 'La carpeta «{0}» no existe.' $carpeta) }
         }
         Set-Campo $dato 'carpetaTrabajo' (Compress-Ruta $carpeta)
     }
@@ -267,6 +270,15 @@ function Get-Modo {
     [CmdletBinding()]
     param()
     if ("$((Read-Datos).abrirEn)" -eq 'terminal') { 'terminal' } else { 'app' }
+}
+
+function Set-Idioma {
+    # El de la ventana y las terminales. Mientras no se elija, es el de Windows: ver Get-Idioma, en Idioma.psm1.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][ValidateSet('es', 'en')][string]$Idioma)
+    $datos = Read-Datos
+    Set-Campo $datos 'idioma' $Idioma
+    Save-Datos $datos
 }
 
 function Set-Modo {
@@ -332,7 +344,8 @@ function Get-EntornoCuenta {
 
 function Invoke-Claude {
     # Ejecuta claude sin ventana y devuelve lo que escribe. $null si no contesta a tiempo.
-    param([string]$Ruta, [string]$Argumentos, [Collections.IDictionary]$Entorno = @{}, [string]$Carpeta = $env:USERPROFILE, [int]$Segundos = 20)
+    # Con -Hasta se cierra en cuanto ese bloque da $true, sin esperar a que acabe.
+    param([string]$Ruta, [string]$Argumentos, [Collections.IDictionary]$Entorno = @{}, [string]$Carpeta = $env:USERPROFILE, [int]$Segundos = 20, [scriptblock]$Hasta)
     $i = New-Object Diagnostics.ProcessStartInfo
     if ($Ruta -match '\.(cmd|bat)$') { $i.FileName = $env:ComSpec; $i.Arguments = "/d /s /c `"`"$Ruta`" $Argumentos`"" }
     else { $i.FileName = $Ruta; $i.Arguments = $Argumentos }
@@ -346,12 +359,16 @@ function Invoke-Claude {
         if ($null -eq $Entorno[$nombre]) { $i.EnvironmentVariables.Remove($nombre) } else { $i.EnvironmentVariables[$nombre] = $Entorno[$nombre] }
     }
     try { $p = [Diagnostics.Process]::Start($i) }
-    catch { throw "Windows no ha podido abrir Claude Code, que está en «$Ruta». $(Get-Motivo $_)" }
+    catch { throw (T 'Windows no ha podido abrir Claude Code, que está en «{0}». {1}' $Ruta (Get-Motivo $_)) }
     try {
         $p.StandardInput.Close()
         $salida = $p.StandardOutput.ReadToEndAsync()
         $errores = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit($Segundos * 1000)) {
+        $limite = (Get-Date).AddSeconds($Segundos)
+        while ($Hasta -and -not $p.WaitForExit(400) -and (Get-Date) -lt $limite) {
+            if (& $Hasta) { [void]$p.WaitForExit(1500); break }     # un momento más, por si está terminando de guardar
+        }
+        if (-not $p.WaitForExit([math]::Max(0, ($limite - (Get-Date)).TotalMilliseconds * [int](-not $Hasta)))) {
             # Se cierra ese proceso y los que haya abierto él, ninguno más.
             Start-Process taskkill.exe -ArgumentList "/PID $($p.Id) /T /F" -WindowStyle Hidden -Wait
             return $null
@@ -437,7 +454,7 @@ function Get-EstadoCuenta {
     $estado = [pscustomobject]@{ Id = $cuenta.Id; Iniciada = $false; Correo = ''; Plan = ''; Detalle = ''; Organizacion = '' }
 
     $claude = Find-Claude
-    if (-not $claude) { $estado.Detalle = 'Falta Claude Code en este PC.'; return $estado }
+    if (-not $claude) { $estado.Detalle = (T 'Falta Claude Code en este PC.'); return $estado }
     # Sin carpeta todavía no puede haber sesión, y así no se crea solo por preguntar.
     if ($cuenta.CarpetaConfig -and -not (Test-Path -LiteralPath $cuenta.CarpetaConfig)) { return $estado }
 
@@ -445,12 +462,12 @@ function Get-EstadoCuenta {
     $r = Invoke-Claude -Ruta $claude.Ruta -Argumentos 'auth status --json' -Entorno (Get-EntornoCuenta $cuenta) -Carpeta $carpeta
     $dato = $null
     if ($r -and $r.Salida -match '(?s)\{.*\}') { try { $dato = $Matches[0] | ConvertFrom-Json } catch { } }
-    if (-not $dato -or -not $dato.PSObject.Properties['loggedIn']) { throw "Claude no ha sabido decir si «$($cuenta.Nombre)» tiene la sesión iniciada. Prueba otra vez; si sigue igual, actualiza Claude Code." }
+    if (-not $dato -or -not $dato.PSObject.Properties['loggedIn']) { throw (T 'Claude no ha sabido decir si «{0}» tiene la sesión iniciada. Prueba otra vez; si sigue igual, actualiza Claude Code.' ($cuenta.Nombre)) }
 
     # Si estuviera mirando otra carpeta, los datos serían de otra cuenta.
     $esperada = Get-CarpetaReal $cuenta
     if ($dato.configDirectory -and (Expand-Ruta $dato.configDirectory).Normalize() -ne $esperada.Normalize()) {
-        throw "«$($cuenta.Nombre)» debería usar la carpeta «$esperada», pero Claude está usando «$($dato.configDirectory)». Revisa la variable CLAUDE_CONFIG_DIR en los ajustes de Claude."
+        throw (T '«{0}» debería usar la carpeta «{1}», pero Claude está usando «{2}». Revisa la variable CLAUDE_CONFIG_DIR en los ajustes de Claude.' ($cuenta.Nombre) $esperada ($dato.configDirectory))
     }
 
     $estado.Iniciada = [bool]$dato.loggedIn
@@ -462,10 +479,10 @@ function Get-EstadoCuenta {
     $fin = ConvertTo-Fecha $dato.loginExpiresAt
     if ($fin -and $fin -lt (Get-Date)) {
         $estado.Iniciada = $false
-        $estado.Detalle = "La sesión caducó el $($fin.ToString('dd/MM/yyyy')). Vuelve a iniciarla."
+        $estado.Detalle = (T 'La sesión caducó el {0}. Vuelve a iniciarla.' ($fin.ToString('dd/MM/yyyy')))
     }
-    elseif ($fin -and $fin -lt (Get-Date).AddDays(7)) { $estado.Detalle = "La sesión caduca el $($fin.ToString('dd/MM/yyyy'))." }
-    elseif ($dato.authMethod -and $dato.authMethod -ne 'claude.ai') { $estado.Detalle = 'Entra con una clave de API: gasta saldo aparte, no el plan de Claude.' }
+    elseif ($fin -and $fin -lt (Get-Date).AddDays(7)) { $estado.Detalle = (T 'La sesión caduca el {0}.' ($fin.ToString('dd/MM/yyyy'))) }
+    elseif ($dato.authMethod -and $dato.authMethod -ne 'claude.ai') { $estado.Detalle = (T 'Entra con una clave de API: gasta saldo aparte, no el plan de Claude.') }
     $estado
 }
 
@@ -476,6 +493,36 @@ function ConvertTo-Reinicio([string]$Texto) {
     $minutos = if ($Matches[5]) { $Matches[5] } else { '00' }
     try { [datetime]::ParseExact("$($Matches[1]) $($Matches[2]) $anio $($Matches[4]):$minutos$($Matches[6])", 'MMM d yyyy h:mmtt', [cultureinfo]::InvariantCulture) }
     catch { $null }
+}
+
+function Read-UsoApuntado($Cuenta) {
+    # El uso que Claude Code deja apuntado en su .claude.json cada vez que lo consulta, o nada.
+    # Anthropic no lo documenta: si cambia, Get-UsoCuenta lee la respuesta de /usage.
+    $carpeta = if ($Cuenta.CarpetaConfig) { $Cuenta.CarpetaConfig } else { $env:USERPROFILE }
+    try {
+        # ConvertFrom-Json falla con nombres que solo cambian en las mayúsculas, y en ese archivo los hay.
+        Add-Type -AssemblyName System.Web.Extensions
+        $lector = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $lector.MaxJsonLength = [int]::MaxValue
+        $datos = $lector.DeserializeObject([IO.File]::ReadAllText("$carpeta\.claude.json", [Text.Encoding]::UTF8))
+        $apunte = $datos['cachedUsageUtilization']
+        $perfil = $datos['oauthAccount']
+        # Si se ha cambiado de cuenta, el apunte puede ser de la anterior.
+        if (-not $apunte -or -not $perfil -or $apunte['accountUuid'] -ne $perfil['accountUuid']) { return }
+        $uso = [pscustomobject]@{
+            Sesion = $null; Semana = $null; ReinicioSesion = $null; ReinicioSemana = $null
+            Fecha = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$apunte['fetchedAtMs']).LocalDateTime
+            Organizacion = "$($perfil['organizationUuid'])"
+        }
+        foreach ($par in @('Sesion', 'five_hour'), @('Semana', 'seven_day')) {
+            $limite = $apunte['utilization'][$par[1]]
+            if (-not $limite -or $null -eq $limite['utilization']) { continue }
+            $uso.($par[0]) = [int][math]::Floor($limite['utilization'])
+            if ($limite['resets_at']) { $uso."Reinicio$($par[0])" = [DateTimeOffset]::Parse($limite['resets_at'], [cultureinfo]::InvariantCulture).LocalDateTime }
+        }
+    }
+    catch { return }    # no está, no se entiende o se está escribiendo ahora mismo
+    if ($null -ne $uso.Sesion -or $null -ne $uso.Semana) { $uso }
 }
 
 function Get-UsoCuenta {
@@ -489,9 +536,21 @@ function Get-UsoCuenta {
     $claude = Find-Claude
     if (-not $claude) { return }
 
+    # Claude Code apunta el uso a los pocos segundos y luego, antes de contestar, repasa los chats de los últimos
+    # 7 días: con varios GB tarda minutos. Por eso se lee el apunte y se le corta ahí. Si lo tiene de hace un rato
+    # puede que no lo consulte otra vez, y entonces vale ese.
+    $desde = Get-Date
+    $apuntado = {
+        $a = Read-UsoApuntado $cuenta
+        if ($a -and ($a.Fecha -ge $desde -or (((Get-Date) - $desde).TotalSeconds -gt 10 -and $a.Fecha -gt $desde.AddMinutes(-10)))) { $a }
+    }
+    $uso = Read-UsoApuntado $cuenta
+    if ($uso -and $uso.Fecha -gt $desde.AddSeconds(-30)) { return $uso }
     # Sin los servidores MCP ni los ajustes del usuario (ganchos, complementos) contesta en la mitad de tiempo.
     $r = Invoke-Claude -Ruta $claude.Ruta -Argumentos '-p "/usage" --no-session-persistence --strict-mcp-config --setting-sources project' `
-        -Entorno (Get-EntornoCuenta $cuenta) -Carpeta ([IO.Path]::GetTempPath()) -Segundos 40
+        -Entorno (Get-EntornoCuenta $cuenta) -Carpeta ([IO.Path]::GetTempPath()) -Segundos 100 -Hasta $apuntado
+    $uso = & $apuntado
+    if ($uso) { return $uso }
     if (-not $r) { return }
     $uso = [pscustomobject]@{ Sesion = $null; Semana = $null; ReinicioSesion = $null; ReinicioSemana = $null; Fecha = Get-Date; Organizacion = '' }
     foreach ($linea in $r.Salida -split "`r?`n") {
@@ -536,7 +595,7 @@ function Get-NavegadorPrivado {
     [CmdletBinding()]
     param()
     # Para usar otro: define MORECLAUDES_NAVEGADOR (ruta) y MORECLAUDES_PRIVADA (opción).
-    if ($env:MORECLAUDES_NAVEGADOR) { return [pscustomobject]@{ Nombre = 'tu navegador'; Ruta = $env:MORECLAUDES_NAVEGADOR; Privada = $env:MORECLAUDES_PRIVADA } }
+    if ($env:MORECLAUDES_NAVEGADOR) { return [pscustomobject]@{ Nombre = (T 'tu navegador'); Ruta = $env:MORECLAUDES_NAVEGADOR; Privada = $env:MORECLAUDES_PRIVADA } }
 
     $rutas = @()
     $https = 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https'
@@ -617,12 +676,12 @@ function Open-Terminal([object[]]$Cuentas) {
     foreach ($c in $Cuentas) {
         $orden = (Get-OrdenSesion $c | ForEach-Object { ConvertTo-Argumento $_ }) -join ' '
         try { Start-Process -FilePath $script:PowerShell -ArgumentList $orden }
-        catch { throw "No se ha podido abrir la terminal. $(Get-Motivo $_)" }
+        catch { throw (T 'No se ha podido abrir la terminal. {0}' (Get-Motivo $_)) }
     }
 }
 
 function Confirm-HayClaude {
-    if (-not (Find-Claude)) { throw 'Falta Claude Code en este PC. Instálalo desde esta ventana y vuelve a probar.' }
+    if (-not (Find-Claude)) { throw (T 'Falta Claude Code en este PC. Instálalo desde esta ventana y vuelve a probar.') }
 }
 
 function Start-Cuenta {
@@ -637,14 +696,14 @@ function Start-TodasLasCuentas {
     [CmdletBinding()]
     param()
     $cuentas = @(Get-Cuentas)
-    if ($cuentas.Count -eq 0) { throw 'No hay ninguna cuenta en la lista. Añade una primero.' }
+    if ($cuentas.Count -eq 0) { throw (T 'No hay ninguna cuenta en la lista. Añade una primero.') }
     Confirm-HayClaude
     Open-Terminal $cuentas
 }
 
 function Get-OrdenInstalador {
     # El instalador oficial de Claude Code. No pide permisos de administrador.
-    $texto = "Write-Host 'Instalando Claude Code...'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Write-Host 'Si no ha salido ningún error, cierra esta ventana y vuelve a More Claudes.'"
+    $texto = "Write-Host '$(T 'Instalando Claude Code...')'; irm https://claude.ai/install.ps1 | iex; Write-Host ''; Write-Host '$(T 'Si no ha salido ningún error, cierra esta ventana y vuelve a More Claudes.')'"
     '-NoProfile -ExecutionPolicy Bypass -NoExit -Command ' + (ConvertTo-Argumento $texto)
 }
 
@@ -652,7 +711,7 @@ function Install-ClaudeCode {
     [CmdletBinding()]
     param()
     try { Start-Process -FilePath $script:PowerShell -ArgumentList (Get-OrdenInstalador) }
-    catch { throw "No se ha podido abrir el instalador. $(Get-Motivo $_)" }
+    catch { throw (T 'No se ha podido abrir el instalador. {0}' (Get-Motivo $_)) }
 }
 
 
@@ -662,9 +721,9 @@ function Install-ClaudeCode {
 
 function Join-Nombres([object[]]$Cuentas) {
     # «Una», «Dos» y «Tres»
-    $n = @($Cuentas | ForEach-Object { "«$($_.Nombre)»" })
+    $n = @($Cuentas | ForEach-Object { T '«{0}»' $_.Nombre })
     if ($n.Count -lt 2) { return "$n" }
-    ($n[0..($n.Count - 2)] -join ', ') + ' y ' + $n[-1]
+    ($n[0..($n.Count - 2)] -join ', ') + (T ' y ') + $n[-1]
 }
 
 function Get-Avisos {
@@ -678,34 +737,34 @@ function Get-Avisos {
     $app = Split-Path $PSScriptRoot -Parent
 
     foreach ($g in @($cuentas | Group-Object { (Get-CarpetaReal $_).ToLowerInvariant() } | Where-Object Count -gt 1)) {
-        "$(Join-Nombres $g.Group) guardan sus datos en la misma carpeta, así que entran con la misma cuenta. Cambia «carpetaConfig» en cuentas.json para que cada una tenga la suya."
+        (T '{0} guardan sus datos en la misma carpeta, así que entran con la misma cuenta. Cambia «carpetaConfig» en cuentas.json para que cada una tenga la suya.' (Join-Nombres $g.Group))
     }
     $vistas = @()
     foreach ($e in @($Estados | Where-Object { $_ -and $_.Iniciada })) {
         $igual = $vistas | Where-Object { Test-MismaSesion $_ $e } | Select-Object -First 1
-        if ($igual) { "$(Join-Nombres @($cuentas | Where-Object { $_.Id -in $igual.Id, $e.Id })) han entrado con la misma cuenta de Claude ($($e.Correo)). En una de ellas, escribe /logout y vuelve a abrirla para entrar con la otra." }
+        if ($igual) { (T '{0} han entrado con la misma cuenta de Claude ({1}). En una de ellas, escribe /logout y vuelve a abrirla para entrar con la otra.' (Join-Nombres @($cuentas | Where-Object { $_.Id -in $igual.Id, $e.Id })) ($e.Correo)) }
         $vistas += $e
     }
     foreach ($c in $cuentas) {
         if ($c.CarpetaConfig -and "$($c.CarpetaConfig)\".StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase)) {
-            "Los datos de «$($c.Nombre)» están dentro de la carpeta de la app, así que su inicio de sesión se copiaría con ella. Cambia «carpetaConfig» en cuentas.json."
+            (T 'Los datos de «{0}» están dentro de la carpeta de la app, así que su inicio de sesión se copiaría con ella. Cambia «carpetaConfig» en cuentas.json.' ($c.Nombre))
         }
         if ($enTerminal -and -not (Test-Path -LiteralPath $c.CarpetaTrabajo -PathType Container)) {
-            "La carpeta de «$($c.Nombre)» ya no existe ($($c.CarpetaTrabajo)). Elige otra; mientras tanto se abrirá en tu carpeta de usuario."
+            (T 'La carpeta de «{0}» ya no existe ({1}). Elige otra; mientras tanto se abrirá en tu carpeta de usuario.' ($c.Nombre) ($c.CarpetaTrabajo))
         }
     }
     if (-not $enTerminal) { return }
     $escrita = Expand-Ruta "$($datos.rutaClaude)"
     if ($escrita -and -not (Test-Path -LiteralPath $escrita -PathType Leaf)) {
-        "En cuentas.json pone que Claude está en «$escrita», pero ahí no está. Se usará el que haya en este PC."
+        (T 'En cuentas.json pone que Claude está en «{0}», pero ahí no está. Se usará el que haya en este PC.' $escrita)
     }
     foreach ($g in @($cuentas | Group-Object { $_.CarpetaTrabajo.ToLowerInvariant() } | Where-Object Count -gt 1)) {
-        "$(Join-Nombres $g.Group) trabajan en la misma carpeta ($($g.Group[0].CarpetaTrabajo)). No les pidas cambiar el mismo archivo a la vez."
+        (T '{0} trabajan en la misma carpeta ({1}). No les pidas cambiar el mismo archivo a la vez.' (Join-Nombres $g.Group) ($g.Group[0].CarpetaTrabajo))
     }
 }
 
 
 # Las cuatro de la última línea las usa Sesion.ps1.
-Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Find-Claude, Get-EstadoCuenta, Get-UsoCuenta,
+Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Set-Idioma, Find-Claude, Get-EstadoCuenta, Get-UsoCuenta,
     Start-Cuenta, Start-TodasLasCuentas, Install-ClaudeCode, Get-Avisos,
     Get-CuentaPorId, Get-EntornoCuenta, Get-NavegadorPrivado, Test-MismaSesion

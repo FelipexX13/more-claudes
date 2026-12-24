@@ -4,108 +4,109 @@
 
 # More Claudes
 
-**Todas tus cuentas de Claude abiertas a la vez en Windows, cada una en su ventana.**
+**All your Claude accounts open at once on Windows, each in its own window.**
 
-[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-D97757?style=for-the-badge)](../../releases/latest/download/MoreClaudes.zip)
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-D97757?style=for-the-badge)](../../releases/latest/download/MoreClaudes.zip)
 
-[![Última versión](https://img.shields.io/github/v/release/FelipexX13/more-claudes?label=versi%C3%B3n&color=5B8DEF)](../../releases/latest)
-[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5B8DEF)](LICENSE)
+[![Latest version](https://img.shields.io/github/v/release/FelipexX13/more-claudes?label=version&color=5B8DEF)](../../releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-5B8DEF)](LICENSE)
 
-[Empezar](#empezar) · [Preguntas](#preguntas) · [English](#english)
+[Get started](#get-started) | [Questions](#questions) | [Español](#español)
 
-<img src="docs/ventana.png" width="820" alt="La ventana de More Claudes con dos cuentas. Cada una muestra su correo, su plan, el uso de la sesión y de la semana, y un botón para abrirla.">
+<img src="docs/ventana.png" width="820" alt="The More Claudes window with two accounts. Each one shows its email, plan, session and weekly usage, and a button to open it.">
 
 </div>
 
-## Qué hace
+## What it does
 
-- **Varias cuentas a la vez.** La personal, la del trabajo y las que quieras, sin cerrar sesión en ninguna.
-- **Cuánto te queda en cada una.** El uso de la sesión y de la semana, y a qué hora se reinician. También te señala la más libre.
-- **Te avisa cuando puedes volver.** Si agotas una cuenta, sale una notificación de Windows al reiniciarse. Deja More Claudes abierto o minimizado, con **App de Claude** elegido arriba.
-- **App o terminal.** Abre la app de escritorio de Claude o Claude Code, con las cuentas lado a lado.
-- **Nada que instalar.** Es una carpeta: la descomprimes y la abres.
+- **Several accounts at once.** Personal, work and as many as you like, without signing out of any.
+- **What you have left in each one.** Session and weekly usage, when they reset, and which account has the most available. It refreshes on its own or with a button.
+- **Tells you when you can come back.** If you run out on an account, Windows notifies you when it resets. Keep More Claudes open or minimized, with **Claude app** selected at the top.
+- **App or terminal.** Opens the Claude desktop app, or Claude Code with the accounts side by side.
+- **Nothing to install.** It is a folder: extract it and open it.
+- **English and Spanish.** Switch with **EN / ES** in the top right corner.
 
-## Empezar
+## Get started
 
-Hace falta Windows y la [app de Claude](https://claude.com/download). Está probada en Windows 11.
+You need Windows and the [Claude app](https://claude.com/download). Tested on Windows 11.
 
-1. **[Descarga MoreClaudes.zip](../../releases/latest/download/MoreClaudes.zip)** y descomprímelo.
-2. Haz doble clic en **Abrir More Claudes**.
-3. Pulsa **Abrir las dos**. La cuenta 1 es tu Claude de siempre y la otra se abre en su propia ventana.
+1. **[Download MoreClaudes.zip](../../releases/latest/download/MoreClaudes.zip)** and extract it.
+2. Double-click **Abrir More Claudes** (that is "Open More Claudes").
+3. Click **Open both**. Account 1 is your regular Claude; the other one opens in its own window.
 
-### La primera vez, en la ventana nueva
+### The first time, in the new window
 
-1. Pulsa **Comenzar** y escribe el correo de la otra cuenta. No uses el botón de Google.
-2. Pulsa el enlace que te llegue al correo. Saldrá un código.
-3. En la ventana nueva pulsa **Ingresa el código de verificación** y escríbelo.
+1. Click **Get started** and type the other account's email. Do not use the Google button.
+2. Click the link you receive by email. A code will appear.
+3. In the new window, click **Enter verification code** and type it.
 
-Si abres ese enlace en el mismo PC, el código sale en tu Claude de siempre. Ahí pulsa **Copiar código**, no **Inicia sesión aquí en su lugar**.
+If you open that link on the same PC, the code shows up in your regular Claude. Click **Copy code** there, not the button that signs you in there.
 
-### Para ver cuándo se reinicia el uso
+### To see when usage resets
 
-Pulsa **¿Cuándo se reinicia?** en la tarjeta de la cuenta y entra una vez en la terminal. Ese dato solo lo da Claude Code, que inicia sesión aparte de la app. Mirarlo no gasta uso.
+Click **When does it reset?** on the account's card and sign in once from the terminal. Only Claude Code knows that time, and it signs in separately from the app. Checking it does not spend usage.
 
-## Preguntas
+## Questions
 
 <details>
-<summary><b>Windows avisa de que el archivo viene de internet</b></summary>
+<summary><b>Windows warns that the file came from the internet</b></summary>
 
-Haz clic derecho en el zip, entra en **Propiedades**, marca **Desbloquear** y descomprímelo otra vez.
+Right-click the zip, open **Properties**, tick **Unblock** and extract it again.
 </details>
 
 <details>
-<summary><b>¿Por qué no hay un .exe?</b></summary>
+<summary><b>Why is there no .exe?</b></summary>
 
-Porque así puedes leer todo lo que hace antes de abrirlo: son archivos de texto. Además, Windows suele desconfiar de un `.exe` sin firma digital, y la firma se paga.
+So you can read everything it does before opening it: it is all text files. Windows also tends to distrust an `.exe` without a digital signature, and signatures cost money.
 </details>
 
 <details>
-<summary><b>¿Qué hace con mis cuentas?</b></summary>
+<summary><b>What does it do with my accounts?</b></summary>
 
-Los inicios de sesión los guarda Claude en tu carpeta de usuario. More Claudes no lee tus contraseñas ni tus claves, y no envía nada a ningún servidor propio.
+Claude keeps your sign-ins in your user folder. More Claudes does not read your passwords or keys, and has no server to send anything to.
 
-Para las tarjetas lee el correo, el plan y el porcentaje de uso que Claude deja apuntados en tu PC. La hora de reinicio se la pregunta a Claude Code con su comando `/usage`.
+For the cards, it reads the email, plan and usage that Claude leaves on your PC. To refresh them, it runs Claude Code's own `/usage` command.
 </details>
 
 <details>
-<summary><b>¿Puede dejar de funcionar?</b></summary>
+<summary><b>Could it stop working?</b></summary>
 
-La parte de la app, sí: Anthropic no documenta que se puedan abrir varias ventanas con cuentas distintas, y una actualización podría quitarlo. Si pasa, More Claudes te avisa. La terminal usa un método que [sí está documentado](https://code.claude.com/docs/en/authentication).
+The desktop app part could: Anthropic does not document opening several windows with different accounts, and an update could remove it. If that happens, More Claudes tells you. The terminal uses a method that [is documented](https://code.claude.com/docs/en/authentication).
 </details>
 
 <details>
-<summary><b>¿Cómo la quito?</b></summary>
+<summary><b>How do I remove it?</b></summary>
 
-Borra la carpeta de More Claudes. Los inicios de sesión y el historial de las cuentas añadidas están en `.claude-cuentas`, dentro de tu carpeta de usuario: bórrala también si ya no los quieres. Tu Claude de siempre no se toca.
+Delete the More Claudes folder. The sign-ins and history of the accounts you added are in `.claude-cuentas`, inside your user folder: delete it too if you no longer want them. Your regular Claude is not touched.
 </details>
 
-## Cómo funciona
+## How it works
 
-| Dónde se abren | Cómo separa las cuentas | ¿Documentado? |
+| Opens in | How it separates accounts | Documented? |
 |---|---|---|
-| App de Claude | Una carpeta de datos por cuenta, con `--user-data-dir` | No |
-| Terminal, con Claude Code | Una carpeta de configuración por cuenta, con `CLAUDE_CONFIG_DIR` | [Sí](https://code.claude.com/docs/en/authentication) |
+| Claude app | One data folder per account, with `--user-data-dir` | No |
+| Terminal, with Claude Code | One configuration folder per account, with `CLAUDE_CONFIG_DIR` | [Yes](https://code.claude.com/docs/en/authentication) |
 
-Es PowerShell 5.1 y WPF, que ya vienen con Windows: no hay dependencias ni nada que compilar.
+It is PowerShell 5.1 and WPF, both included in Windows: no dependencies and no build step.
 
-## Cambiarla
+## Change it
 
-Clona el repositorio y ábrelo con Claude: [`CLAUDE.md`](CLAUDE.md) le explica cómo está hecha. Para comprobar que todo sigue funcionando, sin tocar tus cuentas:
+Clone the repository and open it with Claude: [`CLAUDE.md`](CLAUDE.md) explains how it is built. The code comments are in Spanish. To check that everything still works, without touching your accounts:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\pruebas\Probar-Motor.ps1
 ```
 
-¿Has encontrado un fallo o tienes una idea? [Abre una *issue*](../../issues/new/choose) o mira [cómo colaborar](CONTRIBUTING.md).
+Found a bug or have an idea? [Open an issue](../../issues/new/choose) or see [how to contribute](CONTRIBUTING.md).
 
-## English
+## Español
 
-More Claudes is a small Windows app that opens several Claude accounts side by side, each with its own sign-in. Each card shows the account's email, plan, session and weekly usage, and when they reset. It works with the Claude desktop app and with Claude Code in the terminal.
+More Claudes abre varias cuentas de Claude a la vez en Windows, cada una con su inicio de sesión. Cada tarjeta enseña el correo, el plan, el uso de la sesión y de la semana, y cuándo se reinician.
 
-[Download the zip](../../releases/latest/download/MoreClaudes.zip), extract it and double-click **Abrir More Claudes**. It is plain PowerShell and WPF: no installer, no dependencies, no build step. The interface is in Spanish.
+[Descarga el zip](../../releases/latest/download/MoreClaudes.zip), descomprímelo y haz doble clic en **Abrir More Claudes**. El idioma se cambia arriba a la derecha, con **EN / ES**. La guía completa en español está en [`LEEME.txt`](LEEME.txt).
 
-## Aviso y licencia
+## Notice and license
 
-Es un proyecto independiente, sin relación con Anthropic. «Claude» es una marca de Anthropic. Úsalo solo con cuentas tuyas y respetando sus [condiciones](https://www.anthropic.com/legal/consumer-terms).
+This is an independent project, not affiliated with Anthropic. "Claude" is a trademark of Anthropic. Use it only with your own accounts and in line with their [terms](https://www.anthropic.com/legal/consumer-terms).
 
-Código libre con licencia [MIT](LICENSE): puedes usarlo, cambiarlo y compartirlo.
+Free and open source under the [MIT](LICENSE) license: you can use it, change it and share it.

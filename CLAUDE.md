@@ -9,11 +9,12 @@ Quien la usa puede no ser técnico: explícale los cambios en español sencillo 
 | Archivo | Qué hace |
 |---|---|
 | `Abrir More Claudes.cmd` | Abre la ventana con doble clic |
-| `cuentas.json` | Dónde se abren las cuentas (`abrirEn`) y la lista: nombre, color y carpetas. Se crea al guardar el primer cambio y no se sube a GitHub |
+| `cuentas.json` | Dónde se abren las cuentas (`abrirEn`) y el idioma (`idioma`) y la lista: nombre, color y carpetas. Se crea al guardar el primer cambio y no se sube a GitHub |
 | `app/Interfaz.xaml` | Aspecto de la ventana |
 | `app/Interfaz.ps1` | Lo que hace cada botón |
 | `app/Motor.psm1` | Cuentas, búsqueda de Claude Code y apertura de terminales |
 | `app/Escritorio.psm1` | Abre la app de escritorio de Claude con los datos de una cuenta y lee su correo, su plan y lo que lleva gastado |
+| `app/Idioma.psm1` | Los textos en inglés y la función `T`, que da cada texto en el idioma elegido |
 | `app/Sesion.ps1` | Se ejecuta dentro de cada terminal: prepara el entorno, inicia sesión si falta y abre `claude` |
 | `app/Navegador.cmd` | Abre el enlace de inicio de sesión en una ventana privada |
 | `pruebas/Probar-Motor.ps1` | Pruebas del motor, sin necesidad de iniciar sesión |
@@ -32,7 +33,7 @@ El selector de arriba cambia `abrirEn` en `cuentas.json`. Si no está la app de 
 - Windows entrega los enlaces `claude://` a la ventana normal. Por eso en las demás se entra con el código del correo y no con Google. Si el enlace del correo se abre en el mismo PC, ese código sale en la ventana normal, junto a un botón para iniciar sesión en ella: hay que copiarlo y escribirlo en la otra. `Send-EnlaceEscritorio` es la salida si alguien se queda atascado.
 - Desde aquí no se ve si una ventana tiene la sesión iniciada. La tarjeta enseña el correo y el plan de la última vez, que salen de `oauthAccount` en el `.claude.json` de cada cuenta (la normal: `%USERPROFILE%\.claude.json`).
 - El uso del plan sale de `plan-usage-history.json`, que la app escribe en la carpeta de datos de cada cuenta (`fh`: 5 horas, `sd`: semana). Tampoco está documentado. No trae la hora de reinicio. La app lo escribe al arrancar y al hacer clic derecho en su icono junto al reloj; después, cada 5 o 15 minutos, pero solo durante las 24 horas siguientes a ese clic (en su registro: `background poll paused: tray not opened recently`). Usar la cuenta no lo actualiza, así que la tarjeta dice siempre de cuándo es y apaga el dato si pasa de una hora. En la terminal no se muestra.
-- Si la cuenta también ha iniciado sesión en Claude Code, `Get-UsoCuenta` le pregunta con `claude -p "/usage"`, que no gasta tokens y sí da la hora de reinicio. Tarda unos segundos: se hace cada 10 minutos. La respuesta es texto en inglés para personas; si cambia, la tarjeta se queda con el dato de la app. Solo se usa si la organización es la misma que en la app. De ahí salen también los avisos de reinicio (`Show-Reinicios`), que solo funcionan con la ventana abierta o minimizada y `abrirEn` en `app`.
+- Si la cuenta también ha iniciado sesión en Claude Code, `Get-UsoCuenta` le pregunta con `claude -p "/usage"`, que no gasta tokens y sí da la hora de reinicio. A los pocos segundos deja el dato en `cachedUsageUtilization` de su `.claude.json`, que es de donde se lee (`Read-UsoApuntado`), y entonces se cierra ese proceso: lo siguiente que hace es repasar los chats de 7 días, y con 5 GB tarda minutos. Si ese apunte desaparece, se lee la respuesta, que es texto en inglés para personas. Se hace cada 10 minutos, o al pulsar «Actualizar usos» (`Update-Usos`). Solo se usa si la organización es la misma que en la app. De ahí salen también los avisos de reinicio (`Show-Reinicios`), que solo funcionan con la ventana abierta o minimizada y `abrirEn` en `app`.
 
 **`terminal`: Claude Code**
 
@@ -64,6 +65,9 @@ gh release create v1.0.1 ..\MoreClaudes.zip --title "More Claudes 1.0.1" --notes
 - Ningún inicio de sesión, clave ni token dentro de esta carpeta: es la que se copia a otros PC.
 - En `cuentas.json`, las rutas del perfil van con `%USERPROFILE%`, para que valgan con otro usuario de Windows.
 - La ventana no abre procesos por su cuenta: llama a `Motor.psm1` y `Escritorio.psm1`. Lo que tarde va en segundo plano, para que no se congele.
+- Todo texto que se vea va en español dentro de `T '...'`, con sus huecos (`T 'Hola, {0}' $nombre`), y en inglés en `app/Idioma.psm1`. Las pruebas avisan si falta alguno. Los del XAML se traducen solos si están en ese archivo.
+- La página de GitHub va en inglés, con una sección corta en español. `LEEME.txt` es la guía completa en español.
+- Las animaciones pasan por `Test-Animar`, que las quita si Windows tiene apagados los efectos y en las capturas. Pon primero el valor final y anima después, para que nunca quede algo a medias. Los cambios que afectan a media ventana (idioma, modo, color) van dentro de `Start-Cambio`.
 - No cierres procesos `claude.exe` por nombre: puede haber sesiones abiertas de cualquiera de las cuentas, incluida la tuya.
 
 ## Probar un cambio
