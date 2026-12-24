@@ -42,7 +42,7 @@ puedes cerrar la terminal. Desde entonces el uso se actualiza solo cada 10 minut
 el clic derecho. Mirarlo no gasta uso.
 
 Si una cuenta llega al 95 % o más, Windows te avisa cuando se reinicie. Para eso deja More
-Claudes abierto; puede estar minimizado.
+Claudes abierto, con "App de Claude" elegido arriba; puede estar minimizado.
 
 "La más libre ahora" señala la cuenta con más porcentaje sin gastar. Es un porcentaje de
 cada plan: un 50 % de Max da para más que un 50 % de Pro.
