@@ -20,7 +20,8 @@
 ## Qué hace
 
 - **Varias cuentas a la vez.** La personal, la del trabajo y las que quieras, sin cerrar sesión en ninguna.
-- **Cuánto te queda en cada una.** El uso de la sesión y de la semana, y a qué hora se reinician.
+- **Cuánto te queda en cada una.** El uso de la sesión y de la semana, y a qué hora se reinician. También te señala la más libre.
+- **Te avisa cuando puedes volver.** Si agotas una cuenta, sale una notificación de Windows al reiniciarse. Basta con dejar More Claudes abierto o minimizado.
 - **App o terminal.** Abre la app de escritorio de Claude o Claude Code, con las cuentas lado a lado.
 - **Nada que instalar.** Es una carpeta: la descomprimes y la abres.
 

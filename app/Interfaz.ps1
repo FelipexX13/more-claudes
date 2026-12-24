@@ -382,6 +382,7 @@ $script:Fichas = @{}             # Id de la cuenta -> su correo, su plan y lo qu
 $script:UsosTerminal = @{}       # Id de la cuenta -> su uso según Claude Code, que además sabe cuándo se reinicia
 $script:PedidoUso = @{}          # Id de la cuenta -> cuándo se le preguntó a Claude Code por última vez
 $script:FaltaTerminal = @{}      # Id de la cuenta -> $true si Claude Code no ha sabido decir su uso
+$script:PorReiniciar = @{}       # límites casi agotados -> de qué cuenta son y cuándo se reinician, para avisar
 $script:Ocupado = @{}            # botones que están haciendo algo
 $script:HayClaude = $null        # $null mientras no se sabe
 $script:HayEscritorio = $null    # $null mientras no se sabe
@@ -530,6 +531,7 @@ function Update-Tarjeta([string]$Id) {
         $comprobando = $true
     }
     if ($plan -and $plan -notlike 'Plan*') { $plan = 'Plan ' + $plan.Substring(0, 1).ToUpper() + $plan.Substring(1) }
+    if ($enApp -and $Id -eq (Get-MasLibre)) { $plan = (@($plan, 'La más libre ahora') | Where-Object { $_ }) -join ' · ' }
     $t.TextoSesion.Text = $texto
     $t.Aro.Visibility = Get-Visibilidad $comprobando
     $t.TextoPlan.Text = $plan
@@ -611,6 +613,66 @@ function Get-UsoTarjeta([string]$Id) {
         elseif ($reinicio -and $base.Fecha -lt $reinicio) { $uso[$cual] = $null }
     }
     $uso
+}
+
+# La cuenta a la que le queda más porcentaje libre, mirando el límite que tenga más gastado. Solo cuentan
+# los datos de la última hora, y hacen falta al menos dos cuentas para comparar.
+function Get-MasLibre {
+    $gastos = @(foreach ($cuenta in $script:Cuentas) {
+        $uso = Get-UsoTarjeta $cuenta.Id
+        if (-not $uso -or $null -eq $uso.Sesion -or $null -eq $uso.Semana) { continue }
+        if (((Get-Date) - $uso.Fecha).TotalMinutes -ge 60) { continue }
+        [pscustomobject]@{ Id = $cuenta.Id; Gasto = [math]::Max($uso.Sesion, $uso.Semana) }
+    })
+    if ($gastos.Count -lt 2) { return }
+    $orden = @($gastos | Sort-Object Gasto)
+    # Con empate, o si están todas agotadas, no se señala ninguna.
+    if ($orden[0].Gasto -ge 100 -or $orden[0].Gasto -eq $orden[1].Gasto) { return }
+    $orden[0].Id
+}
+
+# Apunta los límites casi agotados de una cuenta, para avisar cuando se reinicien.
+function Add-PorReiniciar([string]$Id, $Uso) {
+    foreach ($cual in 'Sesion', 'Semana') {
+        $reinicio = $Uso."Reinicio$cual"
+        if ($Uso.$cual -ge 95 -and $reinicio) { $script:PorReiniciar["$Id|$cual"] = @{ Id = $Id; Cual = $cual; Cuando = $reinicio } }
+        else { $script:PorReiniciar.Remove("$Id|$cual") }
+    }
+}
+
+# Avisa de los que ya se han reiniciado. Hay que llamarla antes de guardar un uso nuevo, que los borraría.
+function Show-Reinicios {
+    foreach ($clave in @($script:PorReiniciar.Keys)) {
+        $limite = $script:PorReiniciar[$clave]
+        if ($limite.Cuando -gt (Get-Date)) { continue }
+        $script:PorReiniciar.Remove($clave)
+        $cuenta = Get-CuentaDeLaLista $limite.Id
+        # Si se reinicia la sesión pero la semana sigue agotada, todavía no se puede usar.
+        if (-not $cuenta -or ($limite.Cual -eq 'Sesion' -and $script:PorReiniciar["$($limite.Id)|Semana"])) { continue }
+        if ($limite.Cual -eq 'Sesion') { $texto = 'Se ha reiniciado su límite de 5 horas.' } else { $texto = 'Se ha reiniciado su límite de la semana.' }
+        Show-Notificacion "«$($cuenta.Nombre)» vuelve a tener uso" $texto
+    }
+}
+
+# Una notificación de Windows. Al pulsarla se abre esta ventana.
+function Show-Notificacion([string]$Titulo, [string]$Texto) {
+    try {
+        if (-not $script:Bandeja) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $script:Bandeja = New-Object System.Windows.Forms.NotifyIcon
+            $script:Bandeja.Icon = New-Object System.Drawing.Icon (Join-Path $PSScriptRoot 'icono.ico')
+            $script:Bandeja.Text = 'More Claudes'
+            $script:Bandeja.Add_BalloonTipClicked({
+                if ($ui.Ventana.WindowState -eq 'Minimized') { $ui.Ventana.WindowState = 'Normal' }
+                [void]$ui.Ventana.Activate()
+                $script:Bandeja.Visible = $false
+            })
+            $script:Bandeja.Add_BalloonTipClosed({ $script:Bandeja.Visible = $false })
+        }
+        $script:Bandeja.Visible = $true
+        $script:Bandeja.ShowBalloonTip(10000, $Titulo, $Texto, 'None')
+    }
+    catch { }   # Sin notificación, la tarjeta lo enseña igual.
 }
 
 # « · se reinicia hoy, 23:50», o el otro texto si no se sabe.
@@ -1076,7 +1138,7 @@ function Read-Fichas {
         Start-Trabajo 'Get-FichaEscritorio' -Con @{ CarpetaDatos = $cuenta.CarpetaEscritorio; CarpetaConfig = $cuenta.CarpetaConfig } -Modulo 'Escritorio' -Para $cuenta.Id -Segundos 45 -Bien {
             param($resultado, $id)
             $script:Fichas[$id] = $resultado | Select-Object -First 1
-            Update-Tarjeta $id
+            Update-Todo
         }
         Read-UsoTerminal $cuenta.Id
     }
@@ -1100,9 +1162,13 @@ function Read-UsoTerminal([string]$Id) {
     Start-Trabajo 'Get-UsoCuenta' -Con @{ Id = $Id } -Para $Id -Segundos 90 -Bien {
         param($resultado, $id)
         $uso = $resultado | Select-Object -First 1
-        if ($uso) { $script:UsosTerminal[$id] = $uso }
+        if ($uso) {
+            Show-Reinicios
+            $script:UsosTerminal[$id] = $uso
+            Add-PorReiniciar $id $uso
+        }
         $script:FaltaTerminal[$id] = -not $uso -and -not $script:UsosTerminal[$id]
-        Update-Tarjeta $id
+        Update-Todo
     }
 }
 
@@ -1207,7 +1273,7 @@ function Open-Ventana {
     })
     $relojFichas = New-Object System.Windows.Threading.DispatcherTimer
     $relojFichas.Interval = [timespan]::FromMinutes(1)
-    $relojFichas.Add_Tick({ if ($ui.Ventana.WindowState -ne 'Minimized') { Read-Fichas } })
+    $relojFichas.Add_Tick({ Show-Reinicios; Read-Fichas })
     if (-not $Captura) { $relojFichas.Start() }
     $script:Hilos = New-Hilos 6
     $script:HiloEnFila = New-Hilos 1
@@ -1283,6 +1349,7 @@ function Open-Ventana {
     }
     Set-Foco $ui.BotonAbrirTodas
     [void]$ventana.ShowDialog()
+    if ($script:Bandeja) { $script:Bandeja.Dispose() }
 
     # Si se cierra justo después de pulsar un botón, se le deja acabar.
     $limite = (Get-Date).AddSeconds(15)

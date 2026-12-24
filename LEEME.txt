@@ -41,6 +41,12 @@ terminal: pulsa "¿Cuándo se reinicia?" en su tarjeta y entra con la misma cuen
 puedes cerrar la terminal. Desde entonces el uso se actualiza solo cada 10 minutos, sin
 el clic derecho. Mirarlo no gasta uso.
 
+Si una cuenta llega al 95 % o más, Windows te avisa cuando se reinicie. Para eso deja More
+Claudes abierto; puede estar minimizado.
+
+"La más libre ahora" señala la cuenta con más porcentaje sin gastar. Es un porcentaje de
+cada plan: un 50 % de Max da para más que un 50 % de Pro.
+
 
 APP DE CLAUDE O TERMINAL
 

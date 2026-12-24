@@ -23,4 +23,4 @@ body:
     id: version
     attributes:
       label: Versión de Windows y de More Claudes
-      placeholder: Windows 11, More Claudes 1.1.0
+      placeholder: Windows 11, More Claudes 1.2.0
