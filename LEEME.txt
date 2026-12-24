@@ -1,0 +1,70 @@
+﻿MORE CLAUDES
+============
+
+Abre tus dos cuentas de Claude a la vez en el mismo PC. Cada una tiene su propio
+inicio de sesión y las dos pueden editar los archivos del PC.
+
+
+USARLA
+
+1. Doble clic en "Abrir More Claudes".
+2. Pulsa "Abrir las dos". La cuenta 1 es tu Claude de siempre y la cuenta 2 se abre
+   en otra ventana.
+3. La primera vez, entra en la ventana nueva con tu segunda cuenta:
+     - Pulsa "Comenzar" y escribe el correo de esa cuenta. No uses el botón de Google.
+     - Abre el correo que te llegue y pulsa el enlace. Saldrá un código.
+     - En la ventana nueva, pulsa "Ingresa el código de verificación" y escríbelo.
+   Si abres el enlace en el PC, el código sale en tu Claude de siempre. Ahí pulsa "Copiar
+   código", no "Inicia sesión aquí en su lugar".
+
+Si te atascas al entrar, pulsa "¿Problemas para entrar?".
+
+Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color.
+
+
+APP DE CLAUDE O TERMINAL
+
+Arriba eliges dónde se abren:
+
+- App de Claude: la app de escritorio, con una ventana por cuenta.
+- Terminal: Claude Code, con las dos cuentas lado a lado. Cada una inicia sesión
+  aparte, en una ventana privada del navegador, y eliges en qué carpeta trabaja.
+
+Tener dos ventanas de la app de Claude funciona, pero Anthropic no lo documenta, y una
+actualización podría quitarlo. Si pasa, sale un aviso al abrirla. Entonces usa la
+Terminal, que separa las cuentas con un método que Anthropic sí documenta.
+
+
+QUE NO SE ESTORBEN
+
+Las dos ven los mismos archivos, así que no les pidas cambiar el mismo a la vez. Lo más
+cómodo es dar a cada una su carpeta o su proyecto.
+
+
+PASARLA A OTRO PC
+
+1. Doble clic en "Crear zip para otro PC". Aparece MoreClaudes.zip al lado de esta
+   carpeta.
+2. Copia el zip al otro PC, descomprímelo y haz doble clic en "Abrir More Claudes".
+3. Allí hace falta la app de Claude (claude.com/download). Para la Terminal, si falta
+   Claude Code, sale un botón para instalarlo.
+4. Entra con las dos cuentas: los inicios de sesión no van en el zip.
+
+También puedes descargarla de GitHub, aunque sin los nombres y colores que hayas puesto.
+
+Si Windows avisa de que el archivo viene de otro equipo: clic derecho en el zip,
+Propiedades, marca "Desbloquear" y descomprímelo otra vez.
+
+
+CAMBIARLA
+
+No hay nada que compilar. Abre esta carpeta con Claude, en cualquiera de los dos PC, y
+pídele el cambio: CLAUDE.md le explica cómo está hecha. Para llevar los cambios al otro
+PC, crea el zip de nuevo.
+
+
+DÓNDE GUARDA LAS COSAS
+
+- Nombres, colores y carpetas de las cuentas: cuentas.json, en esta carpeta.
+- Cuenta 1: donde siempre, porque es tu Claude normal.
+- Las demás: en .claude-cuentas, dentro de tu carpeta de usuario.

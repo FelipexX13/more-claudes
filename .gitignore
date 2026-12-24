@@ -1,0 +1,18 @@
+# Nombres y carpetas de tus cuentas. La app lo crea sola al guardar el primer cambio.
+cuentas.json
+*.nuevo
+
+# Inicios de sesión y claves: no deben estar aquí nunca
+.credentials.json
+.claude.json
+.env
+
+# Lo que se genera
+*.zip
+*.log
+/ventana.png
+
+# Ajustes de cada PC
+.claude/
+.vs/
+.vscode/
