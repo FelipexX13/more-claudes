@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 # Lo que no hace falta en el otro PC.
-$carpetasFuera = '.git', '.claude', '.vs', '.vscode'
+$carpetasFuera = '.git', '.github', '.claude', '.vs', '.vscode'
 $archivosFuera = '*.zip', '*.nuevo', '*.log', '*.bak', '*.tmp', 'Thumbs.db', 'desktop.ini'
 if ($SinCuentas) { $archivosFuera += 'cuentas.json' }
 

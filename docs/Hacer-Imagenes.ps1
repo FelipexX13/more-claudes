@@ -54,6 +54,25 @@ exit /b 0
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
     & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$raiz\app\Interfaz.ps1" -Captura "$PSScriptRoot\ventana.png"
     if ($LASTEXITCODE) { throw 'No se ha podido dibujar la ventana.' }
+
+    # Esquinas redondeadas, para que quede bien en el GitHub claro y en el oscuro.
+    Add-Type -AssemblyName System.Drawing
+    $foto = New-Object Drawing.Bitmap "$PSScriptRoot\ventana.png"
+    $nueva = New-Object Drawing.Bitmap $foto.Width, $foto.Height
+    $borde = New-Object Drawing.Drawing2D.GraphicsPath
+    $d = 32; $x = $foto.Width - $d; $y = $foto.Height - $d
+    $borde.AddArc(0, 0, $d, $d, 180, 90); $borde.AddArc($x, 0, $d, $d, 270, 90)
+    $borde.AddArc($x, $y, $d, $d, 0, 90); $borde.AddArc(0, $y, $d, $d, 90, 90)
+    $borde.CloseFigure()
+    $lienzo = [Drawing.Graphics]::FromImage($nueva)
+    $lienzo.SmoothingMode = 'AntiAlias'
+    $foto.SetResolution($nueva.HorizontalResolution, $nueva.VerticalResolution)
+    $relleno = New-Object Drawing.TextureBrush $foto
+    $lienzo.FillPath($relleno, $borde)
+    # Hasta soltar los tres, Windows no deja guardar encima del archivo.
+    $relleno.Dispose(); $lienzo.Dispose(); $foto.Dispose()
+    $nueva.Save("$PSScriptRoot\ventana.png", [Drawing.Imaging.ImageFormat]::Png)
+    $nueva.Dispose()
 }
 finally {
     foreach ($nombre in $antes.Keys) { [Environment]::SetEnvironmentVariable($nombre, $antes[$nombre]) }

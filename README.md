@@ -6,11 +6,12 @@
 
 **Todas tus cuentas de Claude abiertas a la vez en Windows, cada una en su ventana.**
 
-[![Descargar](https://img.shields.io/github/v/release/FelipexX13/more-claudes?label=descargar&color=D97757)](../../releases/latest/download/MoreClaudes.zip)
-[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5B8DEF)](LICENSE)
-![Windows 11](https://img.shields.io/badge/Windows-11-3A3A3A)
+[![Descargar para Windows](https://img.shields.io/badge/Descargar_para_Windows-D97757?style=for-the-badge)](../../releases/latest/download/MoreClaudes.zip)
 
-[Descargar](../../releases/latest/download/MoreClaudes.zip) · [Empezar](#empezar) · [Preguntas](#preguntas) · [English](#english)
+[![Última versión](https://img.shields.io/github/v/release/FelipexX13/more-claudes?label=versi%C3%B3n&color=5B8DEF)](../../releases/latest)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-5B8DEF)](LICENSE)
+
+[Empezar](#empezar) · [Preguntas](#preguntas) · [English](#english)
 
 <img src="docs/ventana.png" width="820" alt="La ventana de More Claudes con dos cuentas. Cada una muestra su correo, su plan, el uso de la sesión y de la semana, y un botón para abrirla.">
 
@@ -21,7 +22,7 @@
 - **Varias cuentas a la vez.** La personal, la del trabajo y las que quieras, sin cerrar sesión en ninguna.
 - **Cuánto te queda en cada una.** El uso de la sesión y de la semana, y a qué hora se reinician.
 - **App o terminal.** Abre la app de escritorio de Claude o Claude Code, con las cuentas lado a lado.
-- **Nada que instalar.** Es una carpeta: la descomprimes y la abres. Para quitarla, la borras.
+- **Nada que instalar.** Es una carpeta: la descomprimes y la abres.
 
 ## Empezar
 
@@ -71,6 +72,12 @@ Para las tarjetas lee el correo, el plan y el porcentaje de uso que Claude deja 
 La parte de la app, sí: Anthropic no documenta que se puedan abrir varias ventanas con cuentas distintas, y una actualización podría quitarlo. Si pasa, More Claudes te avisa. La terminal usa un método que [sí está documentado](https://code.claude.com/docs/en/authentication).
 </details>
 
+<details>
+<summary><b>¿Cómo la quito?</b></summary>
+
+Borra la carpeta de More Claudes. Los inicios de sesión y el historial de las cuentas añadidas están en `.claude-cuentas`, dentro de tu carpeta de usuario: bórrala también si ya no los quieres. Tu Claude de siempre no se toca.
+</details>
+
 ## Cómo funciona
 
 | Dónde se abren | Cómo separa las cuentas | ¿Documentado? |
@@ -88,7 +95,7 @@ Clona el repositorio y ábrelo con Claude: [`CLAUDE.md`](CLAUDE.md) le explica c
 powershell -NoProfile -ExecutionPolicy Bypass -File .\pruebas\Probar-Motor.ps1
 ```
 
-¿Has encontrado un fallo o tienes una idea? [Abre una *issue*](../../issues/new) o manda un *pull request*. Si pones una captura, tapa los correos.
+¿Has encontrado un fallo o tienes una idea? [Abre una *issue*](../../issues/new/choose) o mira [cómo colaborar](CONTRIBUTING.md).
 
 ## English
 

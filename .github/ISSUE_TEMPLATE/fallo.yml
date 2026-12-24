@@ -1,0 +1,26 @@
+name: Algo no funciona
+description: Cuenta qué ha pasado
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Esta página es pública. Tapa los correos en las capturas y no pegues contraseñas, códigos ni claves.
+  - type: textarea
+    id: que
+    attributes:
+      label: ¿Qué ha pasado?
+      description: Qué hiciste, qué esperabas y qué salió. Si hubo un mensaje de error, cópialo.
+    validations:
+      required: true
+  - type: dropdown
+    id: donde
+    attributes:
+      label: ¿Dónde abres las cuentas?
+      options: [App de Claude, Terminal, No llego a abrir More Claudes]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Windows y de More Claudes
+      placeholder: Windows 11, More Claudes 1.1.0
