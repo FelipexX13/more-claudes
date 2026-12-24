@@ -35,6 +35,8 @@ El selector de arriba cambia `abrirEn` en `cuentas.json`. Si no está la app de 
 - El uso del plan sale de `plan-usage-history.json`, que la app escribe en la carpeta de datos de cada cuenta (`fh`: 5 horas, `sd`: semana). Tampoco está documentado. No trae la hora de reinicio. La app lo escribe al arrancar y al hacer clic derecho en su icono junto al reloj; después, cada 5 o 15 minutos, pero solo durante las 24 horas siguientes a ese clic (en su registro: `background poll paused: tray not opened recently`). Usar la cuenta no lo actualiza, así que la tarjeta dice siempre de cuándo es y apaga el dato si pasa de una hora. En la terminal no se muestra.
 - Si la cuenta también ha iniciado sesión en Claude Code, `Get-UsoCuenta` le pregunta con `claude -p "/usage"`, que no gasta tokens y sí da la hora de reinicio. A los pocos segundos deja el dato en `cachedUsageUtilization` de su `.claude.json`, que es de donde se lee (`Read-UsoApuntado`), y entonces se cierra ese proceso: lo siguiente que hace es repasar los chats de 7 días, y con 5 GB tarda minutos. Si ese apunte desaparece, se lee la respuesta, que es texto en inglés para personas. Se hace cada 10 minutos, o al pulsar «Actualizar usos» (`Update-Usos`). Solo se usa si la organización es la misma que en la app. De ahí salen también los avisos de reinicio (`Show-Reinicios`), que solo funcionan con la ventana abierta o minimizada y `abrirEn` en `app`.
 
+- Si Claude deja de guardar el uso donde estaba, `Test-UsoPerdido` lo nota y salen un aviso y un texto en la tarjeta. Cuenta como perdido: el archivo no se entiende; lleva 3 días sin datos aunque la cuenta se ha abierto; o Claude Code contesta sin el uso durante media hora. No bajes esos plazos sin mirar el registro de la app: pasar horas sin datos es normal, y al abrirse solo pide uno si el que tiene es de hace más de unos 15 minutos. Con un dato de la última hora, de cualquiera de los dos sitios, no se avisa.
+
 **`terminal`: Claude Code**
 
 - Guarda inicio de sesión, ajustes e historial en la carpeta que indique `CLAUDE_CONFIG_DIR`, el [método documentado](https://code.claude.com/docs/en/authentication) para tener varias cuentas. Cada una usa la suya: `%USERPROFILE%\.claude-cuentas\<id>\claude`.
@@ -68,6 +70,7 @@ gh release create v1.0.1 ..\MoreClaudes.zip --title "More Claudes 1.0.1" --notes
 - Todo texto que se vea va en español dentro de `T '...'`, con sus huecos (`T 'Hola, {0}' $nombre`), y en inglés en `app/Idioma.psm1`. Las pruebas avisan si falta alguno. Los del XAML se traducen solos si están en ese archivo.
 - La página de GitHub va en inglés, con una sección corta en español. `LEEME.txt` es la guía completa en español.
 - Las animaciones pasan por `Test-Animar`, que las quita si Windows tiene apagados los efectos y en las capturas. Pon primero el valor final y anima después, para que nunca quede algo a medias. Los cambios que afectan a media ventana (idioma, modo, color) van dentro de `Start-Cambio`.
+- La ventana es un `powershell.exe`. Lo que Windows ancla a la barra de tareas (orden, nombre e icono) lo pone `Fijable`, en `Interfaz.ps1`; sin eso anclaría PowerShell. La orden tiene que empezar por un programa, no por el `.cmd`.
 - No cierres procesos `claude.exe` por nombre: puede haber sesiones abiertas de cualquiera de las cuentas, incluida la tuya.
 
 ## Probar un cambio

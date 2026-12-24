@@ -22,6 +22,9 @@ Si te atascas al entrar, pulsa "¿Problemas para entrar?".
 Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color. El idioma se
 cambia arriba a la derecha: EN es inglés y ES, español.
 
+Para tenerla en la barra de tareas, ábrela, haz clic derecho en su icono de esa barra y
+elige "Anclar a la barra de tareas". Si luego mueves la carpeta, ánclala otra vez.
+
 
 CORREO, PLAN Y CUÁNTO LLEVAS GASTADO
 
@@ -33,6 +36,9 @@ Claude solo apunta el uso al abrirse, no mientras lo usas. Para tenerlo al día,
 derecho en el icono de Claude, junto al reloj de Windows (cada cuenta tiene el suyo).
 Con eso se actualiza y sigue haciéndolo solo durante 24 horas. Si el dato tiene más de una
 hora, se ve apagado. Una raya quiere decir que no hay un dato reciente.
+
+Si Claude se actualiza y deja de guardar ese dato ahí, sale un aviso. Tus cuentas se
+siguen abriendo igual; mira si hay una versión nueva de More Claudes.
 
 
 CUÁNDO SE REINICIA

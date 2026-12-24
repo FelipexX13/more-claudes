@@ -67,6 +67,8 @@ namespace MoreClaudes {
         static extern int SetCurrentProcessExplicitAppUserModelID(string id);
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         static extern void SHCreateItemFromParsingName(string ruta, IntPtr nada, ref Guid tipo, out IShellItem carpeta);
+        [DllImport("shell32.dll", PreserveSig = false)]
+        static extern void SHGetPropertyStoreForWindow(IntPtr ventana, ref Guid tipo, out IPropertyStore datos);
 
         // Barra de titulo oscura (20) y del mismo color que la ventana (35, solo en Windows 11)
         public static void PintarBarra(IntPtr ventana, int color) {
@@ -77,6 +79,22 @@ namespace MoreClaudes {
 
         // Para que en la barra de tareas salga como app propia y no como PowerShell
         public static void Identificar(string id) { SetCurrentProcessExplicitAppUserModelID(id); }
+
+        // Lo que Windows guarda al fijarla en la barra de tareas. Sin esto fijaria PowerShell, que no abre nada.
+        // Hay que quitarlo, con textos vacios, antes de cerrar la ventana.
+        public static void Fijable(IntPtr ventana, string orden, string icono, string nombre, string id) {
+            Guid tipo = typeof(IPropertyStore).GUID;
+            IPropertyStore datos;
+            SHGetPropertyStoreForWindow(ventana, ref tipo, out datos);
+            var textos = new[] { orden, icono, nombre, id };       // propiedades 2, 3, 4 y 5 de System.AppUserModel
+            for (int i = 0; i < textos.Length; i++) {
+                bool vacio = string.IsNullOrEmpty(textos[i]);
+                var clave = new Propiedad { Grupo = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Numero = i + 2 };
+                var valor = new Valor { Tipo = (short)(vacio ? 0 : 31), Texto = vacio ? IntPtr.Zero : Marshal.StringToCoTaskMemUni(textos[i]) };
+                try { datos.SetValue(ref clave, ref valor); }
+                finally { Marshal.FreeCoTaskMem(valor.Texto); }
+            }
+        }
 
         // El cuadro de Windows para elegir carpeta. Devuelve null si se cancela.
         public static string ElegirCarpeta(IntPtr ventana, string titulo, string inicial) {
@@ -107,6 +125,21 @@ namespace MoreClaudes {
             void BindToHandler(IntPtr a, ref Guid b, ref Guid c, out IntPtr d);
             void GetParent(out IShellItem a);
             void GetDisplayName(uint forma, [MarshalAs(UnmanagedType.LPWStr)] out string nombre);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Propiedad { public Guid Grupo; public int Numero; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Valor { public short Tipo, a, b, c; public IntPtr Texto, d; }
+
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore {
+            void GetCount(out uint a);
+            void GetAt(uint a, out Propiedad b);
+            void GetValue(ref Propiedad a, out Valor b);
+            void SetValue(ref Propiedad clave, ref Valor valor);
+            void Commit();
         }
 
         // El orden de estas lineas es el de Windows: no se puede cambiar.
@@ -411,6 +444,7 @@ $script:Actualizando = @{}       # cuentas de las que se espera el uso tras puls
 $script:SinActualizar = @()      # nombres de las que no han contestado
 $script:YaEntraron = @{}         # tarjetas que ya han hecho su animación de entrada
 $script:PedidoUso = @{}          # Id de la cuenta -> cuándo se le preguntó a Claude Code por última vez
+$script:UsoIlegible = @{}        # Id de la cuenta -> desde cuándo contesta Claude Code sin decir su uso
 $script:FaltaTerminal = @{}      # Id de la cuenta -> $true si Claude Code no ha sabido decir su uso
 $script:PorReiniciar = @{}       # límites casi agotados -> de qué cuenta son y cuándo se reinician, para avisar
 $script:Ocupado = @{}            # botones que están haciendo algo -> desde cuándo
@@ -803,6 +837,7 @@ function Update-Tarjeta([string]$Id) {
     # Uso del plan. Hasta que se ha mirado una vez, no se dice nada.
     $t.CajaUso.Visibility = Get-Visibilidad ($enApp -and $ficha)
     $uso = Get-UsoTarjeta $Id
+    $perdido = Test-UsoPerdido $Id
     $t.BotonReinicio.Visibility = Get-Visibilidad ($script:FaltaTerminal[$Id] -and -not $script:Ocupado["reinicio:$Id"])
     $t.BarrasUso.Visibility = Get-Visibilidad $uso
     if ($uso) {
@@ -813,8 +848,9 @@ function Update-Tarjeta([string]$Id) {
         $t.TituloUsoSemana.Text = (T 'Semana') + (Get-TextoReinicio $uso.ReinicioSemana '')
         Set-BarraUso $t.BarraUsoSesion $t.TextoUsoSesion $uso.Sesion $color (T 'Uso, {0}: {1}' ($t.TituloUsoSesion.Text) ($cuenta.Nombre))
         Set-BarraUso $t.BarraUsoSemana $t.TextoUsoSemana $uso.Semana $color (T 'Uso, {0}: {1}' ($t.TituloUsoSemana.Text) ($cuenta.Nombre))
-        $t.TextoFechaUso.Text = Get-TextoFechaUso $uso.Fecha $viejo
+        $t.TextoFechaUso.Text = Get-TextoFechaUso $uso.Fecha $viejo $perdido
     }
+    elseif ($perdido) { $t.TextoFechaUso.Text = (T 'El dato ya no está donde Claude lo guardaba.') }
     else { $t.TextoFechaUso.Text = (T 'El uso saldrá aquí después de abrir esta cuenta.') }
 
     # Mientras se pregunta, no hace falta mandarle a hacer nada con el dato antiguo.
@@ -859,6 +895,25 @@ function Update-Tarjeta([string]$Id) {
 
 # El uso que enseña la tarjeta: el dato más reciente entre el que apunta la app y el de Claude Code,
 # siempre que sean de la misma cuenta. La hora de reinicio solo la da Claude Code.
+# Si el uso ha dejado de estar donde Claude lo guardaba. Con un dato reciente, venga de donde venga, no importa.
+function Test-UsoPerdido([string]$Id) {
+    $ficha = $script:Fichas[$Id]
+    $ilegible = $script:UsoIlegible[$Id]
+    # Que Claude Code conteste sin el uso puede ser pasajero, por ejemplo sin conexión: se espera media hora.
+    if (-not ($ficha -and $ficha.UsoPerdido) -and -not ($ilegible -and $ilegible -lt (Get-Date).AddMinutes(-30))) { return $false }
+    $uso = Get-UsoTarjeta $Id
+    -not $uso -or $uso.Fecha -lt (Get-Date).AddMinutes(-60)
+}
+
+# El aviso de arriba, uno para todas las cuentas a las que les pase.
+function Update-AvisoUso {
+    $nombres = @(if (Test-EnApp) { $script:Cuentas | Where-Object { Test-UsoPerdido $_.Id } | ForEach-Object { T '«{0}»' $_.Nombre } }) -join ', '
+    if (-not $nombres) { Hide-Mensaje 'uso'; return }
+    $texto = (T 'Afecta a {0}. Puede ser que Claude se haya actualizado y lo guarde en otro sitio. Abrir tus cuentas sigue funcionando igual. Si no vuelve, mira si hay una versión nueva de More Claudes.' $nombres)
+    if ($script:AvisosCerrados['uso'] -or ($script:Mensajes['uso'] -and $script:Mensajes['uso'].TextoMensaje.Text -eq $texto)) { return }
+    Show-Mensaje 'uso' $texto -Titulo (T 'El uso ya no está donde Claude lo guardaba')
+}
+
 function Get-UsoTarjeta([string]$Id) {
     $app = $null
     $organizacion = ''
@@ -981,13 +1036,14 @@ function Set-BarraUso($Barra, $Texto, $Porcentaje, $Color, [string]$Nombre) {
     Set-NombreAccesible $Barra "$Nombre, $leido"
 }
 
-# De cuándo es el dato. Si es viejo, cómo ponerlo al día.
-function Get-TextoFechaUso([datetime]$Fecha, [bool]$Viejo) {
+# De cuándo es el dato. Si es viejo, cómo ponerlo al día; si Claude ya no lo guarda ahí, que es el último.
+function Get-TextoFechaUso([datetime]$Fecha, [bool]$Viejo, [bool]$Perdido) {
     $minutos = [math]::Floor(((Get-Date) - $Fecha).TotalMinutes)
     if ($minutos -lt 1) { return (T 'Actualizado ahora mismo') }
     if (-not $Viejo) { return (T 'Actualizado hace {0} min' $minutos) }
     $dias = ((Get-Date).Date - $Fecha.Date).Days
     if ($dias -eq 0) { $dia = (T 'hoy') } elseif ($dias -eq 1) { $dia = (T 'ayer') } else { $dia = $Fecha.ToString((T 'dd/MM'), [cultureinfo](T 'es-ES')) }
+    if ($Perdido) { return (T 'El dato ya no está donde Claude lo guardaba. Este es el último: {0}, {1}.' $dia ($Fecha.ToString('HH:mm'))) }
     # La app no lo apunta por usar la cuenta: lo hace al arrancar y con ese clic derecho.
     (T 'Dato antiguo: {0}, {1}. Para ponerlo al día, abre la cuenta y haz clic derecho en su icono de Claude, junto al reloj.' $dia ($Fecha.ToString('HH:mm')))
 }
@@ -1123,6 +1179,7 @@ function Start-Despues([string]$Clave, [double]$Ms, [scriptblock]$Hacer) {
 function Update-Todo {
     foreach ($cuenta in $script:Cuentas) { Update-Tarjeta $cuenta.Id }
     Update-Ventana
+    Update-AvisoUso
 }
 
 # En la terminal, «Abrir» e «Iniciar sesión» son lo mismo: si falta la sesión, el motor la inicia allí.
@@ -1528,6 +1585,14 @@ function Read-UsoTerminal([string]$Id, [switch]$Ya) {
     Start-Trabajo 'Get-UsoCuenta' -Con @{ Id = $Id } -Para $Id -Segundos 120 -Bien {
         param($resultado, $id)
         $uso = $resultado | Select-Object -First 1
+        if ($uso -and $uso.Ilegible) {
+            if (-not $script:UsoIlegible[$id]) { $script:UsoIlegible[$id] = Get-Date }
+            $script:FaltaTerminal[$id] = $false      # sí ha iniciado sesión
+            Complete-Actualizar $id $false
+            Update-Todo
+            return
+        }
+        $script:UsoIlegible.Remove($id)
         if ($uso) {
             Show-Reinicios
             $script:UsosTerminal[$id] = $uso
@@ -1547,6 +1612,7 @@ function Read-UsoTerminal([string]$Id, [switch]$Ya) {
 function Update-Usos {
     if (-not (Test-EnApp) -or $script:Actualizando.Count -or -not $script:Cuentas.Count) { return }
     Hide-Mensaje 'usos'
+    $script:AvisosCerrados.Remove('uso')
     $script:SinActualizar = @()
     foreach ($cuenta in $script:Cuentas) { $script:Actualizando[$cuenta.Id] = $true }
     foreach ($cuenta in $script:Cuentas) { Read-UsoTerminal $cuenta.Id -Ya }
@@ -1559,9 +1625,11 @@ function Complete-Actualizar([string]$Id, [bool]$Bien) {
     if (-not $script:Actualizando[$Id]) { return }
     $script:Actualizando.Remove($Id)
     $cuenta = Get-CuentaDeLaLista $Id
-    if (-not $Bien -and $cuenta) { $script:SinActualizar += T '«{0}»' $cuenta.Nombre }
+    if (-not $Bien -and $cuenta -and -not (Test-UsoPerdido $Id)) { $script:SinActualizar += T '«{0}»' $cuenta.Nombre }
     if ($script:Actualizando.Count -or -not $script:SinActualizar.Count) { return }
     $texto = (T 'Esa cuenta tiene que haber entrado una vez en la terminal. Si ya lo hizo, prueba otra vez en un rato. También puedes hacer clic derecho en su icono de Claude, junto al reloj de Windows.')
+    # Si alguna ha contestado sin el uso, lo de entrar en la terminal no lo arregla.
+    if ($script:UsoIlegible.Count) { $texto = (T 'Claude ha contestado, pero sin decir el uso. Puede ser algo pasajero: prueba otra vez en un rato. Si sigue igual, puede que lo haya cambiado de sitio; mira si hay una versión nueva de More Claudes.') }
     Show-Mensaje 'usos' $texto -Titulo (T 'No se ha podido actualizar {0}' ($script:SinActualizar -join ', '))
 }
 
@@ -1732,14 +1800,24 @@ function Open-Ventana {
             $c = $ui.Ventana.FindResource('Fondo').Color
             $manejador = (New-Object System.Windows.Interop.WindowInteropHelper $ui.Ventana).Handle
             [MoreClaudes.Windows]::PintarBarra($manejador, ($c.R + 256 * $c.G + 65536 * $c.B))
+            # No va el .cmd: la barra de tareas solo acepta programas.
+            $orden = '"{0}" -NoLogo -NoProfile -ExecutionPolicy Bypass -File "{1}" -Lanzar' -f (Join-Path $PSHOME 'powershell.exe'), $PSCommandPath
+            [MoreClaudes.Windows]::Fijable($manejador, $orden, "$PSScriptRoot\icono.ico,0", 'More Claudes', 'MoreClaudes')
         }
     })
-    # La ventana crece con lo que tiene dentro. Si se sale por abajo, sube.
-    $ventana.MaxHeight = [System.Windows.SystemParameters]::WorkArea.Height
+    $ventana.Add_Closing({
+        if ('MoreClaudes.Windows' -as [type]) {
+            [MoreClaudes.Windows]::Fijable((New-Object System.Windows.Interop.WindowInteropHelper $ui.Ventana).Handle, '', '', '', '')
+        }
+    })
+    # La ventana crece con lo que tiene dentro, sin pasar del alto de la pantalla. Si se sale por abajo, sube.
+    # Cuando el tamaño lo pone el usuario ya no hace falta tope: maximizada, dejaría una franja negra abajo.
+    $ui.Lienzo.MaxHeight = [System.Windows.SystemParameters]::WorkArea.Height - 40     # 40: la barra de título
     $ventana.Add_SizeChanged({
         $pantalla = [System.Windows.SystemParameters]::WorkArea
         $v = $ui.Ventana
-        if ($v.SizeToContent -eq 'Height' -and $v.IsLoaded -and $v.Top + $v.ActualHeight -gt $pantalla.Bottom) {
+        if ($v.SizeToContent -ne 'Height') { $ui.Lienzo.MaxHeight = [double]::PositiveInfinity }
+        elseif ($v.IsLoaded -and $v.Top + $v.ActualHeight -gt $pantalla.Bottom) {
             $v.Top = [math]::Max($pantalla.Top, $pantalla.Bottom - $v.ActualHeight)
         }
     })

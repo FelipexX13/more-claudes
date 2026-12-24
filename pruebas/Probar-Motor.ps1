@@ -276,6 +276,25 @@ try {
         Assert-Igual @(Get-UsoEscritorio -CarpetaDatos "$base\no está").Count 0
     }
 
+    function Get-Perdido { (Get-FichaEscritorio -CarpetaDatos $datos2 -CarpetaConfig $config2).UsoPerdido }
+    Test-Caso 'si Claude cambia el formato del uso, se nota' {
+        $archivo = "$datos2\plan-usage-history.json"
+        $ahora = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+        Set-Uso $datos2 @(, @(1, 50, 13))
+        Assert-Igual (Get-Perdido) $false
+        foreach ($nuevo in '{ "version": 3, "history": [] }', "{ `"samples`": [ { `"t`": $ahora, `"u`": { `"five_hour`": 5 } } ] }") {
+            Write-Texto $archivo $nuevo
+            Assert-Igual (Get-Perdido) $true
+        }
+        Write-Texto $archivo '{ "version": 2, "samples": [] }'
+        Assert-Igual (Get-Perdido) $false
+        # A medio escribir no es un cambio; si se queda así, sí.
+        Write-Texto $archivo '{ "samples": ['
+        Assert-Igual (Get-Perdido) $false
+        (Get-Item -LiteralPath $archivo).LastWriteTime = (Get-Date).AddMinutes(-5)
+        Assert-Igual (Get-Perdido) $true
+    }
+
     function Set-Perfil([string]$Carpeta, [string]$Correo, [string]$Tipo, [string]$Nivel, [string]$Organizacion, [double]$Horas) {
         $fecha = [DateTimeOffset]::Now.AddHours(-$Horas).ToUnixTimeMilliseconds()
         # Con dos proyectos que solo cambian en una mayúscula, como en los de verdad.
@@ -303,6 +322,21 @@ try {
         Assert-Igual ($null -eq $f.Perfil), $f.Uso.Sesion $true, 50
     }
 
+    Test-Caso 'si Claude deja de apuntar el uso, se nota a los 3 días y no antes' {
+        Set-Perfil $config2 'otra@example.com' 'claude_pro' '' 'o' 1
+        Write-Texto "$datos2\lockfile" ''
+        # Horas que tiene el dato, horas que lleva abierta la app y si se da por perdido.
+        foreach ($caso in @(5, 4.9, $false), @(30, 2, $false), @(100, 99, $false), @(100, 0.1, $false), @(100, 2, $true)) {
+            Set-Uso $datos2 @(, @($caso[0], 50, 13))
+            (Get-Item -LiteralPath "$datos2\lockfile").LastWriteTime = (Get-Date).AddHours(-$caso[1])
+            if ((Get-Perdido) -ne $caso[2]) { throw "Con un dato de $($caso[0]) h y la app abierta hace $($caso[1]) h debería dar $($caso[2])." }
+        }
+        # Sin haber iniciado sesión es normal que no haya datos.
+        Remove-Item -LiteralPath "$config2\.claude.json"
+        Assert-Igual (Get-Perdido) $false
+        Remove-Item -LiteralPath "$datos2\lockfile"
+    }
+
     Test-Caso 'Claude Code da el uso y cuándo se reinicia' {
         $anio = (Get-Date).Year
         Write-Texto "$config2\uso.txt" ("You are using your subscription`n`nCurrent session: 23% used $([char]0xB7) resets Dec 23, 11:50pm (America/Bogota)`n" +
@@ -327,10 +361,18 @@ try {
         Assert-Igual (Get-UsoCuenta cuenta2).Sesion 23
         Remove-Item -LiteralPath "$config2\.claude.json"
     }
+    Test-Caso 'si Claude Code contesta sin el uso, se nota' {
+        Write-Texto "$config2\uso.txt" 'You are using your subscription'
+        $u = @(Get-UsoCuenta cuenta2)
+        Assert-Igual $u.Count, $u[0].Ilegible 1, $true
+    }
     Test-Caso 'sin sesión en la terminal no hay uso ni error' {
+        Set-Estado "$falso\normal" '' "$perfil\.claude"
+        Set-Estado $config2 '' $config2
         Write-Texto "$config2\uso.txt" 'Total cost: $0.0000'
         Assert-Igual @(Get-UsoCuenta cuenta2).Count 0
         Assert-Igual @(Get-UsoCuenta cuenta1).Count 0
+        Reset-Cuentas
     }
 
     Write-Host "`nAbrir cada cuenta"

@@ -120,6 +120,14 @@ $script:Ingles = @{
     'Semana' = 'Week'
     'El uso saldrá aquí después de abrir esta cuenta.' = 'Usage will appear here after you open this account.'
     'Actualizando…' = 'Refreshing…'
+    'El dato ya no está donde Claude lo guardaba.' = 'The data is no longer where Claude used to keep it.'
+    'El dato ya no está donde Claude lo guardaba. Este es el último: {0}, {1}.' =
+        'The data is no longer where Claude used to keep it. This is the last one: {0}, {1}.'
+    'El uso ya no está donde Claude lo guardaba' = 'Usage is no longer where Claude used to keep it'
+    'Afecta a {0}. Puede ser que Claude se haya actualizado y lo guarde en otro sitio. Abrir tus cuentas sigue funcionando igual. Si no vuelve, mira si hay una versión nueva de More Claudes.' =
+        'Affects {0}. Claude may have been updated and now keeps it somewhere else. Opening your accounts still works as usual. If it does not come back, check for a new version of More Claudes.'
+    'Claude ha contestado, pero sin decir el uso. Puede ser algo pasajero: prueba otra vez en un rato. Si sigue igual, puede que lo haya cambiado de sitio; mira si hay una versión nueva de More Claudes.' =
+        'Claude answered, but without the usage. It may be temporary: try again in a while. If it stays the same, Claude may have moved it; check for a new version of More Claudes.'
     'Abriendo…' = 'Opening…'
     'Listo' = 'Done'
     'Iniciar sesión' = 'Sign in'

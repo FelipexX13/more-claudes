@@ -49,6 +49,7 @@ exit /b 0
 '@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
     Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; idioma = 'en'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
 
+    [void][IO.Directory]::CreateDirectory("$base\AppData\Local")     # sin ella, PowerShell deja su caché en la carpeta actual
     $env:USERPROFILE = $base
     $env:APPDATA = "$base\AppData\Roaming"
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"

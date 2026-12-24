@@ -528,7 +528,8 @@ function Read-UsoApuntado($Cuenta) {
 function Get-UsoCuenta {
     # Cuánto lleva gastado del plan y cuándo se reinicia, preguntándoselo a Claude Code con /usage. Lo contesta
     # el propio programa, sin mandar nada a ningún modelo, así que no gasta uso.
-    # No devuelve nada si la cuenta no ha iniciado sesión en la terminal o si no se entiende la respuesta.
+    # No devuelve nada si la cuenta no ha iniciado sesión en la terminal o si Claude no contesta. Si contesta
+    # pero el uso no aparece por ningún lado, devuelve solo Ilegible: puede ser pasajero o que lo hayan cambiado.
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Id)
     $cuenta = Get-CuentaPorId $Id
@@ -560,7 +561,12 @@ function Get-UsoCuenta {
         $uso.$cual = [int]$Matches[2]
         if ($reinicio) { $uso."Reinicio$cual" = ConvertTo-Reinicio $reinicio }
     }
-    if ($null -eq $uso.Sesion -and $null -eq $uso.Semana) { return }
+    if ($null -eq $uso.Sesion -and $null -eq $uso.Semana) {
+        # Sin sesión, o con una clave de API, no hay uso del plan que enseñar.
+        $estado = Get-EstadoCuenta $Id
+        if ($r.Codigo -eq 0 -and $estado.Iniciada -and $estado.Plan) { return [pscustomobject]@{ Ilegible = $true } }
+        return
+    }
     # La terminal puede haber entrado con otra cuenta que la app: quien pinta la tarjeta lo comprueba con esto.
     $uso.Organizacion = (Get-EstadoCuenta $Id).Organizacion
     $uso

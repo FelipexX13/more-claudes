@@ -46,6 +46,10 @@ If you open that link on the same PC, the code shows up in your regular Claude. 
 
 Click **When does it reset?** on the account's card and sign in once from the terminal. Only Claude Code knows that time, and it signs in separately from the app. Checking it does not spend usage.
 
+### To keep it on the taskbar
+
+With More Claudes open, right-click its icon on the taskbar and choose **Pin to taskbar**. If you move the folder later, pin it again.
+
 ## Questions
 
 <details>
@@ -71,7 +75,7 @@ For the cards, it reads the email, plan and usage that Claude leaves on your PC.
 <details>
 <summary><b>Could it stop working?</b></summary>
 
-The desktop app part could: Anthropic does not document opening several windows with different accounts, and an update could remove it. If that happens, More Claudes tells you. The terminal uses a method that [is documented](https://code.claude.com/docs/en/authentication).
+The desktop app part could: Anthropic does not document opening several windows with different accounts, and an update could remove it. If that happens, More Claudes tells you. The same goes for usage: Claude does not document where it keeps it, so if the data is no longer there, the card says so and opening accounts keeps working. The terminal uses a method that [is documented](https://code.claude.com/docs/en/authentication).
 </details>
 
 <details>

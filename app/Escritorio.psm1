@@ -198,7 +198,13 @@ function Send-EnlaceEscritorio {
 function Get-UsoEscritorio {
     [CmdletBinding()]
     param([string]$CarpetaDatos)    # Vacía: la cuenta normal.
+    $uso = (Read-HistorialUso $CarpetaDatos).Uso
+    if ($uso) { $uso }
+}
 
+# Lee ese archivo. Uso: lo que devuelve Get-UsoEscritorio. Irreconocible: está, pero lo último que tiene
+# no se entiende. Parado: hace días que no llega ningún dato aunque la cuenta se ha abierto.
+function Read-HistorialUso([string]$CarpetaDatos) {
     if ($CarpetaDatos) { $carpetas = @(Resolve-CarpetaDatos $CarpetaDatos) }
     else {
         # Según la versión de Windows y de la app, la normal está en un sitio u otro.
@@ -206,23 +212,43 @@ function Get-UsoEscritorio {
     }
 
     $ultima = $null
+    $raro = $null      # de cuándo es el archivo que no se entiende
+    $abierta = $null   # el archivo «lockfile» de la app, que se crea al abrirla
     foreach ($carpeta in $carpetas) {
+        $bloqueo = Get-Item -LiteralPath "$carpeta\lockfile" -Force -ErrorAction SilentlyContinue
+        if ($bloqueo) { $abierta = $bloqueo }
+        $archivo = Get-Item -LiteralPath "$carpeta\plan-usage-history.json" -ErrorAction SilentlyContinue
+        if (-not $archivo) { continue }
+        $vale = $false
         try {
-            $texto = [IO.File]::ReadAllText("$carpeta\plan-usage-history.json", [Text.Encoding]::UTF8)
-            foreach ($muestra in ($texto | ConvertFrom-Json).samples) {
-                if ($muestra.t -and $muestra.u -and (-not $ultima -or $muestra.t -gt $ultima.t)) { $ultima = $muestra }
+            $muestras = @(([IO.File]::ReadAllText($archivo.FullName, [Text.Encoding]::UTF8) | ConvertFrom-Json).samples)
+            if (-not $muestras.Count) { continue }      # recién creado
+            foreach ($muestra in $muestras) {
+                $vale = $muestra.t -and $muestra.u -and ($muestra.u.PSObject.Properties['fh'] -or $muestra.u.PSObject.Properties['sd'])
+                if ($vale -and (-not $ultima -or $muestra.t -gt $ultima.t)) { $ultima = $muestra }
             }
         }
-        catch { }   # No está o no se entiende: esa cuenta se queda sin el dato.
+        catch { $vale = $archivo.LastWriteTime -gt (Get-Date).AddMinutes(-1) }     # puede que se esté escribiendo ahora mismo
+        if (-not $vale) { $raro = $archivo.LastWriteTime }
     }
-    if (-not $ultima) { return }
 
-    $fecha = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$ultima.t).LocalDateTime
+    $fecha = if ($ultima) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$ultima.t).LocalDateTime }
+    # Al abrirse, la app pide un dato nuevo si el que tiene no es reciente. Puede fallar un día, sin conexión;
+    # si lleva 3 días sin conseguirlo, algo ha cambiado.
+    $desde = if ($fecha) { $fecha } elseif ($abierta) { $abierta.Directory.CreationTime }
+    $historial = [pscustomobject]@{
+        Uso           = $null
+        Irreconocible = [bool]($raro -and (-not $fecha -or $raro -gt $fecha))
+        Parado        = [bool]($abierta -and $abierta.LastWriteTime -gt $desde.AddDays(3) -and $abierta.LastWriteTime -lt (Get-Date).AddMinutes(-30))
+    }
+    if (-not $ultima) { return $historial }
+
     $horas = ((Get-Date) - $fecha).TotalHours
     # Pasado el plazo, ese límite ya se ha reiniciado y el porcentaje no dice nada de ahora.
     $sesion = if ($null -ne $ultima.u.fh -and $horas -lt 5) { [int]$ultima.u.fh }
     $semana = if ($null -ne $ultima.u.sd -and $horas -lt 168) { [int]$ultima.u.sd }
-    [pscustomobject]@{ Sesion = $sesion; Semana = $semana; Fecha = $fecha; Organizacion = "$($ultima.org)" }
+    $historial.Uso = [pscustomobject]@{ Sesion = $sesion; Semana = $semana; Fecha = $fecha; Organizacion = "$($ultima.org)" }
+    $historial
 }
 
 # Con qué cuenta de Claude ha entrado: Correo, Plan («Pro», «Max 5x»...), Organizacion y la Fecha
@@ -258,19 +284,23 @@ function Get-PerfilEscritorio {
     }
 }
 
-# Lo que enseña la tarjeta: Perfil y Uso, o $null en lo que no se sepa.
+# Lo que enseña la tarjeta: Perfil y Uso, o $null en lo que no se sepa. UsoPerdido: la app de Claude
+# parece haber dejado de guardar el uso ahí, o haberle cambiado el formato.
 function Get-FichaEscritorio {
     [CmdletBinding()]
     param([string]$CarpetaDatos, [string]$CarpetaConfig)
 
-    $uso = Get-UsoEscritorio -CarpetaDatos $CarpetaDatos
+    $historial = Read-HistorialUso $CarpetaDatos
+    $uso = $historial.Uso
     $perfil = Get-PerfilEscritorio -CarpetaConfig $CarpetaConfig
+    # Sin sesión iniciada es normal que no lleguen datos.
+    $perdido = $historial.Irreconocible -or ($historial.Parado -and [bool]$perfil)
     # Si en esa ventana se ha cambiado de cuenta, uno de los dos puede ser aún de la anterior:
     # vale el más reciente, para no enseñar el correo de una con el uso de otra.
     if ($uso -and $perfil -and $uso.Organizacion -and $uso.Organizacion -ne $perfil.Organizacion) {
         if ($uso.Fecha -gt $perfil.Fecha) { $perfil = $null } else { $uso = $null }
     }
-    [pscustomobject]@{ Perfil = $perfil; Uso = $uso }
+    [pscustomobject]@{ Perfil = $perfil; Uso = $uso; UsoPerdido = $perdido }
 }
 
 Export-ModuleMember -Function Get-EscritorioClaude, Start-EscritorioCuenta, Send-EnlaceEscritorio, Get-UsoEscritorio, Get-PerfilEscritorio, Get-FichaEscritorio
