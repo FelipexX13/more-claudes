@@ -1,0 +1,62 @@
+﻿<#
+  Hace las imágenes del README con cuentas inventadas, para que nunca salgan correos de verdad.
+
+  Uso:  powershell -NoProfile -ExecutionPolicy Bypass -File .\docs\Hacer-Imagenes.ps1
+
+  Prepara un perfil de Windows y un Claude Code falsos en una carpeta temporal y dibuja la ventana
+  con ellos. Guárdalo en UTF-8 con BOM.
+#>
+$ErrorActionPreference = 'Stop'
+$raiz = Split-Path $PSScriptRoot -Parent
+$base = Join-Path ([IO.Path]::GetTempPath()) "moreclaudes-imagenes-$([guid]::NewGuid().ToString('N').Substring(0, 6))"
+
+function Write-Texto([string]$Ruta, [string]$Texto) {
+    [void][IO.Directory]::CreateDirectory((Split-Path $Ruta -Parent))
+    [IO.File]::WriteAllText($Ruta, $Texto, (New-Object Text.UTF8Encoding $false))
+}
+
+$cuentas = @(
+    @{ id = 'cuenta1'; nombre = 'Personal'; color = '#D97757'; correo = 'ana@example.com'; tipo = 'claude_pro'; nivel = ''; sesion = 34; semana = 21; horas = 2; dias = 3 }
+    @{ id = 'cuenta2'; nombre = 'Trabajo'; color = '#6EA4EA'; correo = 'ana@empresa.example'; tipo = 'claude_max'; nivel = 'default_claude_max_5x'; sesion = 92; semana = 58; horas = 1; dias = 5 }
+)
+
+$antes = @{}
+foreach ($nombre in 'USERPROFILE', 'APPDATA', 'MORECLAUDES_CONFIG') { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
+try {
+    $ingles = [cultureinfo]::InvariantCulture
+    $lista = foreach ($c in $cuentas) {
+        $normal = $c.id -eq 'cuenta1'
+        $config = if ($normal) { $base } else { "$base\.claude-cuentas\$($c.id)\claude" }
+        $sitio = if ($normal) { "$base\normal" } else { $config }
+        Write-Texto "$config\.claude.json" (@{ oauthAccount = @{
+            emailAddress = $c.correo; organizationType = $c.tipo; organizationRateLimitTier = $c.nivel; organizationUuid = $c.id
+            profileFetchedAt = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+        } } | ConvertTo-Json)
+        $reinicios = (Get-Date).AddHours($c.horas), (Get-Date).Date.AddDays($c.dias).AddHours(9) | ForEach-Object { $_.ToString('MMM d, yyyy, h:mmtt', $ingles).ToLower() }
+        $reinicios = $reinicios | ForEach-Object { $_.Substring(0, 1).ToUpper() + $_.Substring(1) }
+        Write-Texto "$sitio\uso.txt" "Current session: $($c.sesion)% used - resets $($reinicios[0]) (X)`nCurrent week (all models): $($c.semana)% used - resets $($reinicios[1]) (X)`n"
+        Write-Texto "$sitio\estado.json" (@{ loggedIn = $true; email = $c.correo; orgId = $c.id; subscriptionType = 'max' } | ConvertTo-Json)
+        @{ id = $c.id; nombre = $c.nombre; color = $c.color; carpetaTrabajo = $base; carpetaConfig = $(if ($normal) { '' } else { $config }) }
+    }
+    [IO.File]::WriteAllText("$base\claude.cmd", (@'
+@echo off
+set "SITIO=%CLAUDE_CONFIG_DIR%"
+if not defined SITIO set "SITIO=%~dp0normal"
+if "%~1"=="--version" echo 9.9.9 (Claude Code)
+if "%~1"=="auth" type "%SITIO%\estado.json"
+if "%~2"=="/usage" type "%SITIO%\uso.txt"
+exit /b 0
+'@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
+    Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
+
+    $env:USERPROFILE = $base
+    $env:APPDATA = "$base\AppData\Roaming"
+    $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$raiz\app\Interfaz.ps1" -Captura "$PSScriptRoot\ventana.png"
+    if ($LASTEXITCODE) { throw 'No se ha podido dibujar la ventana.' }
+}
+finally {
+    foreach ($nombre in $antes.Keys) { [Environment]::SetEnvironmentVariable($nombre, $antes[$nombre]) }
+    Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+}
+Write-Host "Listo: $PSScriptRoot\ventana.png"

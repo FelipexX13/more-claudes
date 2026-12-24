@@ -187,4 +187,89 @@ function Send-EnlaceEscritorio {
     Start-ProcesoClaude -Argumentos "--user-data-dir=`"$carpeta`" -- `"$limpio`""
 }
 
-Export-ModuleMember -Function Get-EscritorioClaude, Start-EscritorioCuenta, Send-EnlaceEscritorio
+# Cuánto lleva gastado una cuenta de su plan, en porcentaje: Sesion (el límite de 5 horas),
+# Semana y la Fecha del dato. No devuelve nada si la app todavía no lo ha apuntado.
+#
+# La app lo guarda en plan-usage-history.json cuando lo consulta: al arrancar, al hacer clic derecho
+# en su icono junto al reloj y, durante las 24 horas siguientes a ese clic, cada 5 o 15 minutos.
+# Usar la cuenta no basta, así que el dato puede ser viejo. Anthropic no documenta ese archivo: si cambia, no sale el uso.
+# Solo tiene porcentajes. No hace falta abrir el inicio de sesión ni conectarse a nada.
+function Get-UsoEscritorio {
+    [CmdletBinding()]
+    param([string]$CarpetaDatos)    # Vacía: la cuenta normal.
+
+    if ($CarpetaDatos) { $carpetas = @(Resolve-CarpetaDatos $CarpetaDatos) }
+    else {
+        # Según la versión de Windows y de la app, la normal está en un sitio u otro.
+        $carpetas = "$env:APPDATA\Claude", "$env:LOCALAPPDATA\Packages\$FamiliaPaquete\LocalCache\Roaming\Claude"
+    }
+
+    $ultima = $null
+    foreach ($carpeta in $carpetas) {
+        try {
+            $texto = [IO.File]::ReadAllText("$carpeta\plan-usage-history.json", [Text.Encoding]::UTF8)
+            foreach ($muestra in ($texto | ConvertFrom-Json).samples) {
+                if ($muestra.t -and $muestra.u -and (-not $ultima -or $muestra.t -gt $ultima.t)) { $ultima = $muestra }
+            }
+        }
+        catch { }   # No está o no se entiende: esa cuenta se queda sin el dato.
+    }
+    if (-not $ultima) { return }
+
+    $fecha = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$ultima.t).LocalDateTime
+    $horas = ((Get-Date) - $fecha).TotalHours
+    # Pasado el plazo, ese límite ya se ha reiniciado y el porcentaje no dice nada de ahora.
+    $sesion = if ($null -ne $ultima.u.fh -and $horas -lt 5) { [int]$ultima.u.fh }
+    $semana = if ($null -ne $ultima.u.sd -and $horas -lt 168) { [int]$ultima.u.sd }
+    [pscustomobject]@{ Sesion = $sesion; Semana = $semana; Fecha = $fecha; Organizacion = "$($ultima.org)" }
+}
+
+# Con qué cuenta de Claude ha entrado: Correo, Plan («Pro», «Max 5x»...), Organizacion y la Fecha
+# del dato. No devuelve nada si no se sabe. Sale de .claude.json, donde la app apunta el perfil;
+# las claves de inicio de sesión están en otro sitio y no se tocan.
+function Get-PerfilEscritorio {
+    [CmdletBinding()]
+    param([string]$CarpetaConfig)    # Vacía: la cuenta normal.
+
+    $carpeta = if ($CarpetaConfig) { ConvertTo-RutaCompleta $CarpetaConfig } else { $env:USERPROFILE }
+    try {
+        # ConvertFrom-Json falla si hay dos nombres que solo cambian en las mayúsculas, y aquí
+        # pasa: Claude apunta los proyectos por su ruta (C:/ y c:/).
+        Add-Type -AssemblyName System.Web.Extensions
+        $lector = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $lector.MaxJsonLength = [int]::MaxValue
+        $texto = [IO.File]::ReadAllText("$carpeta\.claude.json", [Text.Encoding]::UTF8)
+        $perfil = $lector.DeserializeObject($texto)['oauthAccount']
+    }
+    catch { return }   # No está o no se entiende: la tarjeta sale sin correo ni plan.
+    if (-not $perfil -or -not $perfil['emailAddress']) { return }
+
+    # «claude_max» y «default_claude_max_5x» -> «Max 5x»
+    $plan = ("$($perfil['organizationType'])" -replace '^claude_', '').Replace('_', ' ')
+    $plan = [cultureinfo]::InvariantCulture.TextInfo.ToTitleCase($plan)
+    if ($plan -and "$($perfil['organizationRateLimitTier'])" -match '_(\d+x)$') { $plan += " $($Matches[1])" }
+
+    [pscustomobject]@{
+        Correo       = "$($perfil['emailAddress'])"
+        Plan         = $plan
+        Organizacion = "$($perfil['organizationUuid'])"
+        Fecha        = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$perfil['profileFetchedAt']).LocalDateTime
+    }
+}
+
+# Lo que enseña la tarjeta: Perfil y Uso, o $null en lo que no se sepa.
+function Get-FichaEscritorio {
+    [CmdletBinding()]
+    param([string]$CarpetaDatos, [string]$CarpetaConfig)
+
+    $uso = Get-UsoEscritorio -CarpetaDatos $CarpetaDatos
+    $perfil = Get-PerfilEscritorio -CarpetaConfig $CarpetaConfig
+    # Si en esa ventana se ha cambiado de cuenta, uno de los dos puede ser aún de la anterior:
+    # vale el más reciente, para no enseñar el correo de una con el uso de otra.
+    if ($uso -and $perfil -and $uso.Organizacion -and $uso.Organizacion -ne $perfil.Organizacion) {
+        if ($uso.Fecha -gt $perfil.Fecha) { $perfil = $null } else { $uso = $null }
+    }
+    [pscustomobject]@{ Perfil = $perfil; Uso = $uso }
+}
+
+Export-ModuleMember -Function Get-EscritorioClaude, Start-EscritorioCuenta, Send-EnlaceEscritorio, Get-UsoEscritorio, Get-PerfilEscritorio, Get-FichaEscritorio

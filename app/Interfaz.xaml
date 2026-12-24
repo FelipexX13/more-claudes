@@ -379,6 +379,23 @@
         <!-- ============ 3. PLANTILLAS ============ -->
 
         <!-- La tarjeta de una cuenta. Los textos y el color los pone Interfaz.ps1. -->
+        <!-- Barra de uso de una cuenta. El color se lo pone Interfaz.ps1. -->
+        <Style x:Key="BarraUso" TargetType="ProgressBar">
+            <Setter Property="Height" Value="6"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" CornerRadius="3" Background="{StaticResource BotonLinea}"/>
+                            <Border x:Name="PART_Indicator" CornerRadius="3" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <DataTemplate x:Key="PlantillaTarjeta">
             <Border Margin="6" Padding="20" CornerRadius="8" Background="{StaticResource Tarjeta}"
                     BorderBrush="{StaticResource Linea}" BorderThickness="1">
@@ -430,13 +447,12 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <Ellipse x:Name="Aro" Style="{StaticResource Aro}" Margin="1,4,9,0" VerticalAlignment="Top" Visibility="Collapsed"/>
-                                <WrapPanel Grid.Column="1">
+                                <!-- El plan va siempre debajo del correo: al lado, los correos largos lo descolocaban -->
+                                <StackPanel Grid.Column="1">
                                     <TextBlock x:Name="TextoSesion" Foreground="{StaticResource TextoSuave}" TextWrapping="Wrap"
-                                               Margin="0,0,10,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-                                    <Border x:Name="CajaPlan" CornerRadius="9" Padding="8,1,8,2" Margin="0,1" VerticalAlignment="Center">
-                                        <TextBlock x:Name="TextoPlan" FontSize="12"/>
-                                    </Border>
-                                </WrapPanel>
+                                               AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="TextoPlan" Foreground="{StaticResource TextoTenue}" FontSize="12.5" Margin="0,2,0,0"/>
+                                </StackPanel>
                             </Grid>
                             <TextBlock x:Name="TextoDetalle" Foreground="{StaticResource TextoTenue}" FontSize="12.5"
                                        TextWrapping="Wrap" Margin="0,3,0,0"/>
@@ -468,6 +484,30 @@
                             <Button x:Name="BotonCarpeta" Grid.Column="1" Style="{StaticResource BotonNormal}" Content="Cambiar"
                                     Margin="12,2,0,0" VerticalAlignment="Top"/>
                         </Grid>
+                    </Border>
+
+                    <!-- Cuánto lleva gastado del plan: solo se sabe en la app -->
+                    <Border x:Name="CajaUso" Grid.Row="2" BorderBrush="{StaticResource Linea}" BorderThickness="0,1,0,0"
+                            Margin="0,16,0,0" Padding="0,14,0,0" Visibility="Collapsed">
+                        <StackPanel>
+                            <StackPanel x:Name="BarrasUso" Margin="0,0,0,10">
+                                <Grid Margin="0,0,0,0">
+                                    <TextBlock x:Name="TituloUsoSesion" FontSize="12.5" Foreground="{StaticResource TextoTenue}"/>
+                                    <TextBlock x:Name="TextoUsoSesion" FontSize="12.5" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <ProgressBar x:Name="BarraUsoSesion" Style="{StaticResource BarraUso}" Margin="0,5,0,0"/>
+                                <Grid Margin="0,12,0,0">
+                                    <TextBlock x:Name="TituloUsoSemana" FontSize="12.5" Foreground="{StaticResource TextoTenue}"/>
+                                    <TextBlock x:Name="TextoUsoSemana" FontSize="12.5" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <ProgressBar x:Name="BarraUsoSemana" Style="{StaticResource BarraUso}" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <TextBlock x:Name="TextoFechaUso" FontSize="12.5" TextWrapping="Wrap" Foreground="{StaticResource TextoTenue}"/>
+                            <!-- Solo si a esta cuenta le falta entrar en la terminal, que es la que sabe la hora -->
+                            <Button x:Name="BotonReinicio" Style="{StaticResource BotonDiscreto}" HorizontalAlignment="Left"
+                                    Margin="-6,4,0,-6" Padding="6,1" MinHeight="26" FontSize="12.5" Visibility="Collapsed"
+                                    Content="¿Cuándo se reinicia?"/>
+                        </StackPanel>
                     </Border>
 
                     <!-- Abrirla, en la app o en la terminal -->

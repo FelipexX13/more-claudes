@@ -69,6 +69,7 @@ set "SITIO=%CLAUDE_CONFIG_DIR%"
 if not defined SITIO set "SITIO=%~dp0normal"
 if "%~1"=="--version" goto version
 if "%~1"=="auth" goto estado
+if "%~2"=="/usage" goto uso
 set > "%SITIO%\entorno.txt"
 cd > "%SITIO%\carpeta.txt"
 exit /b 0
@@ -77,6 +78,9 @@ echo 9.9.9 (Claude Code)
 exit /b 0
 :estado
 if exist "%SITIO%\estado.json" type "%SITIO%\estado.json"
+exit /b 0
+:uso
+if exist "%SITIO%\uso.txt" type "%SITIO%\uso.txt"
 exit /b 0
 '@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
 
@@ -102,14 +106,16 @@ $ajenas = @{
     CLAUDE_CONFIG_DIR = "$base\de otra cuenta"
 }
 
-$antes = @{ USERPROFILE = $env:USERPROFILE; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG }
+$antes = @{ USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG }
 foreach ($nombre in $ajenas.Keys) { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
 
 try {
     $env:USERPROFILE = $perfil
+    $env:APPDATA = "$perfil\AppData\Roaming"
+    $env:LOCALAPPDATA = "$perfil\AppData\Local"
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
     foreach ($nombre in $ajenas.Keys) { [Environment]::SetEnvironmentVariable($nombre, $ajenas[$nombre]) }
-    Import-Module "$app\Motor.psm1" -Force -DisableNameChecking
+    Import-Module "$app\Motor.psm1", "$app\Escritorio.psm1" -Force -DisableNameChecking
 
     Write-Host "`nLista de cuentas"
 
@@ -200,6 +206,80 @@ try {
         Reset-Cuentas
     }
 
+    Write-Host "`nUso del plan"
+
+    function Set-Uso([string]$Carpeta, [object[]]$Muestras) {
+        # Cada muestra: horas que hace, % de la sesión y % de la semana.
+        $lista = foreach ($m in $Muestras) {
+            @{ t = [DateTimeOffset]::Now.AddHours(-$m[0]).ToUnixTimeMilliseconds(); org = 'o'; u = @{ fh = $m[1]; sd = $m[2] } }
+        }
+        Write-Texto "$Carpeta\plan-usage-history.json" (@{ version = 2; samples = @($lista) } | ConvertTo-Json -Depth 5)
+    }
+    $datos2 = "$perfil\.claude-cuentas\cuenta2\escritorio"
+
+    Test-Caso 'cada cuenta da su último uso, también si es cero' {
+        Set-Uso "$env:APPDATA\Claude" @(@(3, 80, 10), @(1, 0, 12))
+        Set-Uso $datos2 @(, @(0.1, 93, 13))
+        $u = Get-UsoEscritorio
+        Assert-Igual $u.Sesion, $u.Semana 0, 12
+        $u = Get-UsoEscritorio -CarpetaDatos $datos2
+        Assert-Igual $u.Sesion, $u.Semana 93, 13
+    }
+    Test-Caso 'un dato viejo no se da por bueno' {
+        Set-Uso $datos2 @(, @(6, 93, 13))
+        $u = Get-UsoEscritorio -CarpetaDatos $datos2
+        Assert-Igual ($null -eq $u.Sesion), $u.Semana $true, 13
+        Set-Uso $datos2 @(, @(200, 93, 13))
+        Assert-Igual ($null -eq (Get-UsoEscritorio -CarpetaDatos $datos2).Semana) $true
+    }
+    Test-Caso 'sin archivo, o estropeado, no hay uso ni error' {
+        Write-Texto "$datos2\plan-usage-history.json" '{ "samples": ['
+        Assert-Igual @(Get-UsoEscritorio -CarpetaDatos $datos2).Count 0
+        Assert-Igual @(Get-UsoEscritorio -CarpetaDatos "$base\no está").Count 0
+    }
+
+    function Set-Perfil([string]$Carpeta, [string]$Correo, [string]$Tipo, [string]$Nivel, [string]$Organizacion, [double]$Horas) {
+        $fecha = [DateTimeOffset]::Now.AddHours(-$Horas).ToUnixTimeMilliseconds()
+        # Con dos proyectos que solo cambian en una mayúscula, como en los de verdad.
+        Write-Texto "$Carpeta\.claude.json" ('{ "projects": { "C:/a": {}, "c:/a": {} }, "oauthAccount": ' + (@{
+            emailAddress = $Correo; organizationType = $Tipo; organizationRateLimitTier = $Nivel; organizationUuid = $Organizacion; profileFetchedAt = $fecha
+        } | ConvertTo-Json) + ' }')
+    }
+    Test-Caso 'cada cuenta da su correo y su plan' {
+        Set-Perfil $perfil 'ana@example.com' 'claude_max' 'default_claude_max_5x' 'o' 1
+        Set-Perfil $config2 'ana.trabajo@example.com' 'claude_pro' 'default_claude_ai' 'o' 1
+        $p = @((Get-PerfilEscritorio), (Get-PerfilEscritorio -CarpetaConfig $config2))
+        Assert-Igual $p.Correo 'ana@example.com', 'ana.trabajo@example.com'
+        Assert-Igual $p.Plan 'Max 5x', 'Pro'
+        Assert-Igual @(Get-PerfilEscritorio -CarpetaConfig "$base\no está").Count 0
+    }
+    Test-Caso 'no mezcla el correo de una cuenta con el uso de otra' {
+        Set-Uso $datos2 @(, @(2, 50, 13))
+        $f = Get-FichaEscritorio -CarpetaDatos $datos2 -CarpetaConfig $config2
+        Assert-Igual $f.Perfil.Plan, $f.Uso.Sesion 'Pro', 50
+        Set-Perfil $config2 'otra@example.com' 'claude_pro' '' 'otra' 1
+        $f = Get-FichaEscritorio -CarpetaDatos $datos2 -CarpetaConfig $config2
+        Assert-Igual $f.Perfil.Correo, ($null -eq $f.Uso) 'otra@example.com', $true
+        Set-Perfil $config2 'otra@example.com' 'claude_pro' '' 'otra' 3
+        $f = Get-FichaEscritorio -CarpetaDatos $datos2 -CarpetaConfig $config2
+        Assert-Igual ($null -eq $f.Perfil), $f.Uso.Sesion $true, 50
+    }
+
+    Test-Caso 'Claude Code da el uso y cuándo se reinicia' {
+        $anio = (Get-Date).Year
+        Write-Texto "$config2\uso.txt" ("You are using your subscription`n`nCurrent session: 23% used $([char]0xB7) resets Dec 23, 11:50pm (America/Bogota)`n" +
+            "Current week (all models): 0% used $([char]0xB7) resets Jan 2, $($anio + 1), 4am (America/Bogota)`nCurrent week (Fable): 77% used`n`nLast 24h`n  95% of your usage")
+        $u = Get-UsoCuenta cuenta2
+        Assert-Igual $u.Sesion, $u.Semana, $u.Organizacion 23, 0, 'org-ana.trabajo@example.com'
+        Assert-Igual $u.ReinicioSesion.ToString('yyyy-MM-dd HH:mm') "$anio-12-23 23:50"
+        Assert-Igual $u.ReinicioSemana.ToString('yyyy-MM-dd HH:mm') "$($anio + 1)-01-02 04:00"
+    }
+    Test-Caso 'sin sesión en la terminal no hay uso ni error' {
+        Write-Texto "$config2\uso.txt" 'Total cost: $0.0000'
+        Assert-Igual @(Get-UsoCuenta cuenta2).Count 0
+        Assert-Igual @(Get-UsoCuenta cuenta1).Count 0
+    }
+
     Write-Host "`nAbrir cada cuenta"
 
     function Assert-Apertura([string]$Sitio, [string]$Config, [string]$Trabajo) {
@@ -239,7 +319,7 @@ try {
 }
 finally {
     foreach ($nombre in $antes.Keys) { [Environment]::SetEnvironmentVariable($nombre, $antes[$nombre]) }
-    Remove-Module Motor -ErrorAction SilentlyContinue
+    Remove-Module Motor, Escritorio -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }
 

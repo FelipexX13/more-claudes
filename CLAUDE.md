@@ -13,10 +13,11 @@ Quien la usa puede no ser técnico: explícale los cambios en español sencillo 
 | `app/Interfaz.xaml` | Aspecto de la ventana |
 | `app/Interfaz.ps1` | Lo que hace cada botón |
 | `app/Motor.psm1` | Cuentas, búsqueda de Claude Code y apertura de terminales |
-| `app/Escritorio.psm1` | Abre la app de escritorio de Claude con los datos de una cuenta |
+| `app/Escritorio.psm1` | Abre la app de escritorio de Claude con los datos de una cuenta y lee su correo, su plan y lo que lleva gastado |
 | `app/Sesion.ps1` | Se ejecuta dentro de cada terminal: prepara el entorno, inicia sesión si falta y abre `claude` |
 | `app/Navegador.cmd` | Abre el enlace de inicio de sesión en una ventana privada |
 | `pruebas/Probar-Motor.ps1` | Pruebas del motor, sin necesidad de iniciar sesión |
+| `docs/Hacer-Imagenes.ps1` | Hace las imágenes del README con cuentas inventadas. Nunca pongas ahí una captura de las de verdad |
 | `Empaquetar.ps1` y `Crear zip para otro PC.cmd` | Crean `MoreClaudes.zip` |
 | `LEEME.txt` | Guía para quien la usa. Ponla al día si cambias algo que se vea |
 
@@ -29,7 +30,9 @@ El selector de arriba cambia `abrirEn` en `cuentas.json`. Si no está la app de 
 - Guarda el inicio de sesión en su carpeta de datos. Con `--user-data-dir`, cada cuenta usa la suya: `%USERPROFILE%\.claude-cuentas\<id>\escritorio`. La cuenta 1 usa la normal.
 - Anthropic no documenta ese argumento. `Start-EscritorioCuenta` comprueba que la app le hace caso y, si no, avisa: así nadie cambia de cuenta en la ventana equivocada.
 - Windows entrega los enlaces `claude://` a la ventana normal. Por eso en las demás se entra con el código del correo y no con Google. Si el enlace del correo se abre en el mismo PC, ese código sale en la ventana normal, junto a un botón para iniciar sesión en ella: hay que copiarlo y escribirlo en la otra. `Send-EnlaceEscritorio` es la salida si alguien se queda atascado.
-- Desde aquí no se ve si una ventana ha iniciado sesión, así que las tarjetas no lo dicen.
+- Desde aquí no se ve si una ventana tiene la sesión iniciada. La tarjeta enseña el correo y el plan de la última vez, que salen de `oauthAccount` en el `.claude.json` de cada cuenta (la normal: `%USERPROFILE%\.claude.json`).
+- El uso del plan sale de `plan-usage-history.json`, que la app escribe en la carpeta de datos de cada cuenta (`fh`: 5 horas, `sd`: semana). Tampoco está documentado. No trae la hora de reinicio. La app lo escribe al arrancar y al hacer clic derecho en su icono junto al reloj; después, cada 5 o 15 minutos, pero solo durante las 24 horas siguientes a ese clic (en su registro: `background poll paused: tray not opened recently`). Usar la cuenta no lo actualiza, así que la tarjeta dice siempre de cuándo es y apaga el dato si pasa de una hora. En la terminal no se muestra.
+- Si la cuenta también ha iniciado sesión en Claude Code, `Get-UsoCuenta` le pregunta con `claude -p "/usage"`, que no gasta tokens y sí da la hora de reinicio. Tarda unos segundos: se hace cada 10 minutos. La respuesta es texto en inglés para personas; si cambia, la tarjeta se queda con el dato de la app. Solo se usa si la organización es la misma que en la app.
 
 **`terminal`: Claude Code**
 

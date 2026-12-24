@@ -22,6 +22,26 @@ Si te atascas al entrar, pulsa "¿Problemas para entrar?".
 Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color.
 
 
+CORREO, PLAN Y CUÁNTO LLEVAS GASTADO
+
+Con "App de Claude" elegida, cada cuenta enseña el correo y el plan con los que entró la
+última vez. Debajo sale el uso de ese plan: el de la sesión actual (5 horas) y el de la
+semana. Son los porcentajes que apunta la app de Claude, y pone de cuándo son.
+
+Claude solo apunta el uso al abrirse, no mientras lo usas. Para tenerlo al día, haz clic
+derecho en el icono de Claude, junto al reloj de Windows (cada cuenta tiene el suyo).
+Con eso se actualiza y sigue haciéndolo solo durante 24 horas. Si el dato tiene más de una
+hora, se ve apagado. Una raya quiere decir que no hay un dato reciente.
+
+
+CUÁNDO SE REINICIA
+
+Para ver a qué hora se reinicia cada límite, esa cuenta tiene que entrar una vez en la
+terminal: pulsa "¿Cuándo se reinicia?" en su tarjeta y entra con la misma cuenta. Luego
+puedes cerrar la terminal. Desde entonces el uso se actualiza solo cada 10 minutos, sin
+el clic derecho. Mirarlo no gasta uso.
+
+
 APP DE CLAUDE O TERMINAL
 
 Arriba eliges dónde se abren:

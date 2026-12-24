@@ -469,6 +469,44 @@ function Get-EstadoCuenta {
     $estado
 }
 
+function ConvertTo-Reinicio([string]$Texto) {
+    # «Dec 23, 11:50pm», ya en la hora de este PC. El año solo viene si no es el actual.
+    if ($Texto -notmatch '^([A-Z][a-z]{2}) (\d{1,2})(?:, (\d{4}))?,? (\d{1,2})(?::(\d{2}))?([ap]m)') { return $null }
+    $anio = if ($Matches[3]) { $Matches[3] } else { (Get-Date).Year }
+    $minutos = if ($Matches[5]) { $Matches[5] } else { '00' }
+    try { [datetime]::ParseExact("$($Matches[1]) $($Matches[2]) $anio $($Matches[4]):$minutos$($Matches[6])", 'MMM d yyyy h:mmtt', [cultureinfo]::InvariantCulture) }
+    catch { $null }
+}
+
+function Get-UsoCuenta {
+    # Cuánto lleva gastado del plan y cuándo se reinicia, preguntándoselo a Claude Code con /usage. Lo contesta
+    # el propio programa, sin mandar nada a ningún modelo, así que no gasta uso.
+    # No devuelve nada si la cuenta no ha iniciado sesión en la terminal o si no se entiende la respuesta.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Id)
+    $cuenta = Get-CuentaPorId $Id
+    if ($cuenta.CarpetaConfig -and -not (Test-Path -LiteralPath $cuenta.CarpetaConfig)) { return }
+    $claude = Find-Claude
+    if (-not $claude) { return }
+
+    # Sin los servidores MCP ni los ajustes del usuario (ganchos, complementos) contesta en la mitad de tiempo.
+    $r = Invoke-Claude -Ruta $claude.Ruta -Argumentos '-p "/usage" --no-session-persistence --strict-mcp-config --setting-sources project' `
+        -Entorno (Get-EntornoCuenta $cuenta) -Carpeta ([IO.Path]::GetTempPath()) -Segundos 40
+    if (-not $r) { return }
+    $uso = [pscustomobject]@{ Sesion = $null; Semana = $null; ReinicioSesion = $null; ReinicioSemana = $null; Fecha = Get-Date; Organizacion = '' }
+    foreach ($linea in $r.Salida -split "`r?`n") {
+        if ($linea -notmatch '^Current (session|week \(all models\)): (\d+)% used(?:.*? resets (.+))?$') { continue }
+        $cual = if ($Matches[1] -eq 'session') { 'Sesion' } else { 'Semana' }
+        $reinicio = $Matches[3]
+        $uso.$cual = [int]$Matches[2]
+        if ($reinicio) { $uso."Reinicio$cual" = ConvertTo-Reinicio $reinicio }
+    }
+    if ($null -eq $uso.Sesion -and $null -eq $uso.Semana) { return }
+    # La terminal puede haber entrado con otra cuenta que la app: quien pinta la tarjeta lo comprueba con esto.
+    $uso.Organizacion = (Get-EstadoCuenta $Id).Organizacion
+    $uso
+}
+
 function Get-CarpetaReal($Cuenta) {
     if ($Cuenta.CarpetaConfig) { $Cuenta.CarpetaConfig } else { "$(Expand-Ruta $env:USERPROFILE)\.claude" }
 }
@@ -668,6 +706,6 @@ function Get-Avisos {
 
 
 # Las cuatro de la última línea las usa Sesion.ps1.
-Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Find-Claude, Get-EstadoCuenta,
+Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Find-Claude, Get-EstadoCuenta, Get-UsoCuenta,
     Start-Cuenta, Start-TodasLasCuentas, Install-ClaudeCode, Get-Avisos,
     Get-CuentaPorId, Get-EntornoCuenta, Get-NavegadorPrivado, Test-MismaSesion

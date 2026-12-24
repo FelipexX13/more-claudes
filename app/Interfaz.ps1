@@ -378,6 +378,10 @@ function New-DibujoVentanas($Colores, [double]$Ancho, [double]$Alto, [double]$Bo
 $script:Cuentas = @()            # las cuentas, como las da el motor
 $script:Tarjetas = @{}           # Id de la cuenta -> piezas de su tarjeta
 $script:Sesiones = @{}           # Id de la cuenta -> lo último que se sabe de su sesión
+$script:Fichas = @{}             # Id de la cuenta -> su correo, su plan y lo que lleva gastado, en la app
+$script:UsosTerminal = @{}       # Id de la cuenta -> su uso según Claude Code, que además sabe cuándo se reinicia
+$script:PedidoUso = @{}          # Id de la cuenta -> cuándo se le preguntó a Claude Code por última vez
+$script:FaltaTerminal = @{}      # Id de la cuenta -> $true si Claude Code no ha sabido decir su uso
 $script:Ocupado = @{}            # botones que están haciendo algo
 $script:HayClaude = $null        # $null mientras no se sabe
 $script:HayEscritorio = $null    # $null mientras no se sabe
@@ -432,10 +436,11 @@ function New-Tarjeta([string]$Id) {
     $t = New-Pieza 'PlantillaTarjeta'
     # Cada botón lleva apuntado de qué cuenta es.
     foreach ($nombre in 'BotonColor', 'BotonNombre', 'CampoNombre', 'BotonMas', 'BotonCarpeta', 'BotonAbrir',
-                        'BotonEnlace', 'OpcionNombre', 'OpcionColor', 'OpcionQuitar') {
+                        'BotonEnlace', 'BotonReinicio', 'OpcionNombre', 'OpcionColor', 'OpcionQuitar') {
         $t[$nombre].Tag = $Id
     }
     $t.BotonAbrir.Add_Click({ Open-Cuenta $this.Tag })
+    $t.BotonReinicio.Add_Click({ Show-CuadroReinicio $this.Tag })
     $t.BotonEnlace.Add_Click({ Show-CuadroEnlace $this.Tag })
     $t.BotonCarpeta.Add_Click({ Edit-Carpeta $this.Tag })
     $t.BotonColor.Add_Click({ Show-Paleta $this.Tag })
@@ -465,8 +470,8 @@ function Update-Tarjeta([string]$Id) {
     $t = $script:Tarjetas[$Id]
     $cuenta = Get-CuentaDeLaLista $Id
     if (-not $t -or -not $cuenta) { return }
-    # En la app, cada ventana lleva su propia sesión y desde aquí no se ve. La sesión, la carpeta
-    # de trabajo y Claude Code solo cuentan en la terminal.
+    # En la app, cada ventana lleva su propia sesión: solo se sabe con qué cuenta entró la última vez.
+    # La sesión, la carpeta de trabajo y Claude Code solo cuentan en la terminal.
     $enApp = Test-EnApp
     $sesion = $null
     if (-not $enApp) { $sesion = $script:Sesiones[$Id] }
@@ -497,7 +502,12 @@ function Update-Tarjeta([string]$Id) {
     $detalle = ''
     $plan = ''
     $comprobando = $false
-    if ($enApp) {
+    $ficha = $script:Fichas[$Id]
+    if ($enApp -and $ficha -and $ficha.Perfil) {
+        $texto = $ficha.Perfil.Correo
+        $plan = $ficha.Perfil.Plan
+    }
+    elseif ($enApp) {
         if ($cuenta.EsNormal) { $texto = 'Tu Claude de siempre' } else { $texto = 'En su propia ventana' }
     }
     elseif ($faltaClaude) { $texto = 'Falta Claude Code' }
@@ -505,7 +515,6 @@ function Update-Tarjeta([string]$Id) {
         $texto = [string]$sesion.Dato.Correo
         if (-not $texto) { $texto = 'Sesión iniciada' }
         $plan = [string]$sesion.Dato.Plan
-        if ($plan -and $plan -notlike 'Plan*') { $plan = 'Plan ' + $plan.Substring(0, 1).ToUpper() + $plan.Substring(1) }
         $detalle = [string]$sesion.Dato.Detalle
     }
     elseif ($sinSesion) {
@@ -520,12 +529,11 @@ function Update-Tarjeta([string]$Id) {
         $texto = 'Comprobando la sesión…'
         $comprobando = $true
     }
+    if ($plan -and $plan -notlike 'Plan*') { $plan = 'Plan ' + $plan.Substring(0, 1).ToUpper() + $plan.Substring(1) }
     $t.TextoSesion.Text = $texto
     $t.Aro.Visibility = Get-Visibilidad $comprobando
     $t.TextoPlan.Text = $plan
-    $t.CajaPlan.Visibility = Get-Visibilidad ($plan -ne '')
-    $t.CajaPlan.Background = New-Pincel $color 0.2
-    $t.TextoPlan.Foreground = New-Pincel (Get-ColorVisible $color (Join-Color $fondo $color 0.2) 5)
+    $t.TextoPlan.Visibility = Get-Visibilidad ($plan -ne '')
     $t.TextoDetalle.Text = $detalle
     $t.TextoDetalle.Visibility = Get-Visibilidad ($detalle -ne '')
 
@@ -534,6 +542,23 @@ function Update-Tarjeta([string]$Id) {
     $t.CajaCarpeta.Visibility = Get-Visibilidad (-not $enApp)
     if ($cuenta.CarpetaTrabajo) { $carpeta = $cuenta.CarpetaTrabajo } else { $carpeta = 'Sin elegir' }
     $t.TextoCarpeta.Text = $carpeta.Replace('\', '\' + [char]0x200B)
+
+    # Uso del plan. Hasta que se ha mirado una vez, no se dice nada.
+    $t.CajaUso.Visibility = Get-Visibilidad ($enApp -and $ficha)
+    $uso = Get-UsoTarjeta $Id
+    $t.BotonReinicio.Visibility = Get-Visibilidad ($script:FaltaTerminal[$Id] -and -not $script:Ocupado["reinicio:$Id"])
+    $t.BarrasUso.Visibility = Get-Visibilidad $uso
+    if ($uso) {
+        # Un dato de hace rato se ve apagado, para no tomarlo por el de ahora.
+        $viejo = ((Get-Date) - $uso.Fecha).TotalMinutes -ge 60
+        if ($viejo) { $t.BarrasUso.Opacity = 0.45 } else { $t.BarrasUso.Opacity = 1 }
+        $t.TituloUsoSesion.Text = 'Sesión actual' + (Get-TextoReinicio $uso.ReinicioSesion ' (5 horas)')
+        $t.TituloUsoSemana.Text = 'Semana' + (Get-TextoReinicio $uso.ReinicioSemana '')
+        Set-BarraUso $t.BarraUsoSesion $t.TextoUsoSesion $uso.Sesion $color "Uso, $($t.TituloUsoSesion.Text): $($cuenta.Nombre)"
+        Set-BarraUso $t.BarraUsoSemana $t.TextoUsoSemana $uso.Semana $color "Uso, $($t.TituloUsoSemana.Text): $($cuenta.Nombre)"
+        $t.TextoFechaUso.Text = Get-TextoFechaUso $uso.Fecha $viejo
+    }
+    else { $t.TextoFechaUso.Text = 'El uso saldrá aquí después de abrir esta cuenta.' }
 
     # Botones
     $abriendo = $script:Ocupado["abrir:$Id"] -or $script:Ocupado['todas']
@@ -552,12 +577,71 @@ function Update-Tarjeta([string]$Id) {
 
     # Lo que oye quien usa lector de pantalla: el botón y de qué cuenta es
     Set-NombreAccesible $t.BotonAbrir "$($t.TextoAbrir.Text): $($cuenta.Nombre)"
+    Set-NombreAccesible $t.BotonReinicio "¿Cuándo se reinicia?: $($cuenta.Nombre)"
     Set-NombreAccesible $t.BotonEnlace "¿Problemas para entrar?: $($cuenta.Nombre)"
     Set-NombreAccesible $t.BotonNombre "Cambiar nombre: $($cuenta.Nombre)"
     Set-NombreAccesible $t.BotonColor "Cambiar color: $($cuenta.Nombre)"
     Set-NombreAccesible $t.BotonCarpeta "Cambiar carpeta de trabajo: $($cuenta.Nombre)"
     Set-NombreAccesible $t.BotonMas "Más opciones: $($cuenta.Nombre)"
     Set-NombreAccesible $t.TextoCarpeta $carpeta
+}
+
+# El uso que enseña la tarjeta: el dato más reciente entre el que apunta la app y el de Claude Code,
+# siempre que sean de la misma cuenta. La hora de reinicio solo la da Claude Code.
+function Get-UsoTarjeta([string]$Id) {
+    $app = $null
+    $organizacion = ''
+    $ficha = $script:Fichas[$Id]
+    if ($ficha) {
+        $app = $ficha.Uso
+        foreach ($dato in $ficha.Perfil, $ficha.Uso) { if ($dato -and $dato.Organizacion) { $organizacion = $dato.Organizacion } }
+    }
+    $terminal = $script:UsosTerminal[$Id]
+    if ($terminal -and $organizacion -and $terminal.Organizacion -ne $organizacion) { $terminal = $null }
+    if (-not $terminal) { return $app }
+
+    $base = $terminal
+    if ($app -and $app.Fecha -gt $terminal.Fecha) { $base = $app }
+    $uso = @{ Fecha = $base.Fecha }
+    foreach ($cual in 'Sesion', 'Semana') {
+        $reinicio = $terminal."Reinicio$cual"
+        $uso[$cual] = $base.$cual
+        if ($reinicio -and $reinicio -gt (Get-Date)) { $uso["Reinicio$cual"] = $reinicio }
+        # Ya se ha reiniciado: lo de antes no vale.
+        elseif ($reinicio -and $base.Fecha -lt $reinicio) { $uso[$cual] = $null }
+    }
+    $uso
+}
+
+# « · se reinicia hoy, 23:50», o el otro texto si no se sabe.
+function Get-TextoReinicio($Cuando, [string]$SiNo) {
+    if (-not $Cuando) { return $SiNo }
+    $dias = ($Cuando.Date - (Get-Date).Date).Days
+    if ($dias -eq 0) { $dia = 'hoy' }
+    elseif ($dias -eq 1) { $dia = 'mañana' }
+    else { $dia = 'el ' + $Cuando.ToString('dddd d', [cultureinfo]'es-ES') }
+    " · se reinicia $dia, $($Cuando.ToString('HH:mm'))"
+}
+
+# Una de las dos barras de uso. Sin porcentaje queda vacía y con una raya.
+function Set-BarraUso($Barra, $Texto, $Porcentaje, $Color, [string]$Nombre) {
+    $casiLleno = $null -ne $Porcentaje -and $Porcentaje -ge 90
+    if ($null -eq $Porcentaje) { $Barra.Value = 0; $Texto.Text = '–'; $leido = 'sin datos recientes' }
+    else { $Barra.Value = $Porcentaje; $Texto.Text = "$Porcentaje %"; $leido = $Texto.Text }
+    $Barra.Foreground = New-Pincel $Color
+    if ($casiLleno) { $Texto.Foreground = $ui.Ventana.FindResource('Fallo') } else { $Texto.Foreground = $ui.Ventana.FindResource('Texto') }
+    Set-NombreAccesible $Barra "$Nombre, $leido"
+}
+
+# De cuándo es el dato. Si es viejo, cómo ponerlo al día.
+function Get-TextoFechaUso([datetime]$Fecha, [bool]$Viejo) {
+    $minutos = [math]::Floor(((Get-Date) - $Fecha).TotalMinutes)
+    if ($minutos -lt 1) { return 'Actualizado ahora mismo' }
+    if (-not $Viejo) { return "Actualizado hace $minutos min" }
+    $dias = ((Get-Date).Date - $Fecha.Date).Days
+    if ($dias -eq 0) { $dia = 'hoy' } elseif ($dias -eq 1) { $dia = 'ayer' } else { $dia = $Fecha.ToString('dd/MM') }
+    # La app no lo apunta por usar la cuenta: lo hace al arrancar y con ese clic derecho.
+    "Dato antiguo: $dia, $($Fecha.ToString('HH:mm')). Para ponerlo al día, abre la cuenta y haz clic derecho en su icono de Claude, junto al reloj."
 }
 
 function Get-Visibilidad($Mostrar) { if ($Mostrar) { 'Visible' } else { 'Collapsed' } }
@@ -901,6 +985,18 @@ function Show-CuadroPrimeraVez([string]$Id, [string[]]$Abrir) {
     }
 }
 
+# La hora de reinicio solo la da Claude Code, y su inicio de sesión va aparte del de la app.
+function Show-CuadroReinicio([string]$Id) {
+    $cuenta = Get-CuentaDeLaLista $Id
+    $pasos = 'Para saber a qué hora se reinicia tu uso, esta cuenta tiene que entrar también en la terminal. Es una sola vez y mirarlo no gasta uso.',
+        "1. Se abrirá una terminal y, desde ella, una ventana privada del navegador.`n2. Entra con la misma cuenta que usas en la app.`n3. Cuando termine, cierra la terminal y vuelve aquí. La hora saldrá en un minuto o dos."
+    Show-Cuadro -Titulo "¿Cuándo se reinicia «$($cuenta.Nombre)»?" -Texto ($pasos -join "`n`n") -Boton 'Iniciar sesión' -Directo -Para $Id -AlAceptar {
+        param($nada, $id)
+        Hide-Cuadro
+        Invoke-Boton "reinicio:$id" 'Start-Cuenta' @{ Id = $id } $id
+    }
+}
+
 function Show-CuadroEnlace([string]$Id) {
     $cuenta = Get-CuentaDeLaLista $Id
     # Si el enlace ya está copiado, se pone solo.
@@ -922,7 +1018,7 @@ function Show-CuadroEnlace([string]$Id) {
 
 $script:RepasoPedido = $false
 $script:UltimoRepaso = [datetime]::MinValue
-$script:DelRepaso = 'Find-Claude', 'Get-EstadoCuenta', 'Get-Avisos', 'Get-EscritorioClaude'
+$script:DelRepaso = 'Find-Claude', 'Get-EstadoCuenta', 'Get-Avisos', 'Get-EscritorioClaude', 'Get-FichaEscritorio'
 
 function Request-Repaso {
     $script:RepasoPedido = $true
@@ -941,6 +1037,8 @@ function Start-Repaso {
         param($mensaje)
         Show-Mensaje 'avisos' $mensaje -Fallo
     }
+
+    Read-Fichas
 
     # Lo que queda solo hace falta en la terminal.
     if (Test-EnApp) { Hide-Mensaje 'claude'; Hide-Mensaje 'instalar'; return }
@@ -968,6 +1066,43 @@ function Start-Repaso {
             $script:Sesiones[$id] = @{ Fallo = $mensaje }
             Update-Tarjeta $id
         }
+    }
+}
+
+# Mira el correo, el plan y el uso de cada cuenta. También lo llama un reloj, para que se vea al día sin tocar nada.
+function Read-Fichas {
+    if (-not (Test-EnApp)) { return }
+    foreach ($cuenta in $script:Cuentas) {
+        Start-Trabajo 'Get-FichaEscritorio' -Con @{ CarpetaDatos = $cuenta.CarpetaEscritorio; CarpetaConfig = $cuenta.CarpetaConfig } -Modulo 'Escritorio' -Para $cuenta.Id -Segundos 45 -Bien {
+            param($resultado, $id)
+            $script:Fichas[$id] = $resultado | Select-Object -First 1
+            Update-Tarjeta $id
+        }
+        Read-UsoTerminal $cuenta.Id
+    }
+}
+
+# Le pregunta a Claude Code el uso de una cuenta. Tarda unos segundos y no conviene repetirlo mucho,
+# así que se hace cada 10 minutos, o antes si mientras tanto se ha reiniciado un límite.
+function Read-UsoTerminal([string]$Id) {
+    $ahora = Get-Date
+    $antes = $script:PedidoUso[$Id]
+    if ($antes) {
+        $reiniciado = $false
+        $uso = $script:UsosTerminal[$Id]
+        if ($uso) { foreach ($r in $uso.ReinicioSesion, $uso.ReinicioSemana) { if ($r -and $r -gt $antes -and $r -lt $ahora) { $reiniciado = $true } } }
+        # Si aún no se sabe nada, puede que acabe de iniciar sesión: se prueba más a menudo.
+        $espera = if ($uso) { 10 } else { 1 }
+        if (($ahora - $antes).TotalMinutes -lt $espera -and -not $reiniciado) { return }
+    }
+    $script:PedidoUso[$Id] = $ahora
+    # Si no contesta, se queda lo último que se supo, con su hora.
+    Start-Trabajo 'Get-UsoCuenta' -Con @{ Id = $Id } -Para $Id -Segundos 90 -Bien {
+        param($resultado, $id)
+        $uso = $resultado | Select-Object -First 1
+        if ($uso) { $script:UsosTerminal[$id] = $uso }
+        $script:FaltaTerminal[$id] = -not $uso -and -not $script:UsosTerminal[$id]
+        Update-Tarjeta $id
     }
 }
 
@@ -1070,6 +1205,10 @@ function Open-Ventana {
         $script:Reloj.Stop()
         if ($Captura) { Save-Captura $rutaCaptura; $ui.Ventana.Close() }
     })
+    $relojFichas = New-Object System.Windows.Threading.DispatcherTimer
+    $relojFichas.Interval = [timespan]::FromMinutes(1)
+    $relojFichas.Add_Tick({ if ($ui.Ventana.WindowState -ne 'Minimized') { Read-Fichas } })
+    if (-not $Captura) { $relojFichas.Start() }
     $script:Hilos = New-Hilos 6
     $script:HiloEnFila = New-Hilos 1
     if (-not (Test-Path -LiteralPath $script:Modulos.Motor)) { throw 'Falta el archivo app\Motor.psm1. Copia otra vez la carpeta entera.' }
@@ -1147,7 +1286,7 @@ function Open-Ventana {
 
     # Si se cierra justo después de pulsar un botón, se le deja acabar.
     $limite = (Get-Date).AddSeconds(15)
-    while (@($script:Trabajos | Where-Object { $script:DelRepaso -notcontains $_.Orden -and -not $_.Espera.IsCompleted }).Count -and (Get-Date) -lt $limite) {
+    while (@($script:Trabajos | Where-Object { $script:DelRepaso -notcontains $_.Orden -and $_.Orden -ne 'Get-UsoCuenta' -and -not $_.Espera.IsCompleted }).Count -and (Get-Date) -lt $limite) {
         Start-Sleep -Milliseconds 50
     }
 }
