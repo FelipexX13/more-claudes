@@ -20,7 +20,8 @@ USARLA
 Si te atascas al entrar, pulsa "¿Problemas para entrar?".
 
 Con el lápiz cambias el nombre de cada cuenta, y con el círculo, su color. El idioma se
-cambia arriba a la derecha: EN es inglés y ES, español.
+cambia arriba a la derecha: EN es inglés y ES, español. Arriba en el
+centro sale el día de hoy.
 
 Para tenerla en la barra de tareas, ábrela, haz clic derecho en su icono de esa barra y
 elige "Anclar a la barra de tareas". Si luego mueves la carpeta, ánclala otra vez.

@@ -1054,8 +1054,17 @@ function Set-NombreAccesible($Pieza, [string]$Texto) {
     [System.Windows.Automation.AutomationProperties]::SetName($Pieza, $Texto)
 }
 
-# Pinta lo que no es de una sola cuenta: el selector, el botón grande y el icono.
+# El día de hoy, arriba: «Miércoles 30», y el mes en pequeño.
+function Update-Hoy {
+    $cultura = [cultureinfo](T 'es-ES')
+    $hoy = Get-Date
+    $ui.DiaHoy.Text = $cultura.TextInfo.ToTitleCase($hoy.ToString('dddd d', $cultura))
+    $ui.MesHoy.Text = ' ' + $hoy.ToString('MMMM', $cultura)
+}
+
+# Pinta lo que no es de una sola cuenta: el día, el selector, el botón grande y el icono.
 function Update-Ventana {
+    Update-Hoy
     $cuantas = $script:Cuentas.Count
     $enApp = Test-EnApp
     $ui.GrupoModo.Visibility = Get-Visibilidad ($cuantas -and $script:HayEscritorio)
@@ -1739,7 +1748,7 @@ function Open-Ventana {
     })
     $relojFichas = New-Object System.Windows.Threading.DispatcherTimer
     $relojFichas.Interval = [timespan]::FromMinutes(1)
-    $relojFichas.Add_Tick({ Show-Reinicios; Read-Fichas })
+    $relojFichas.Add_Tick({ Update-Hoy; Show-Reinicios; Read-Fichas })
     if (-not $Captura) { $relojFichas.Start() }
     $script:Hilos = New-Hilos 6
     $script:HiloEnFila = New-Hilos 1
@@ -1793,6 +1802,8 @@ function Open-Ventana {
         $ancha = $ui.Zona.ActualWidth -ge 560
         $ui.CajaActualizar.Visibility = Get-Visibilidad $ancha
         $ui.TextoAbrirEn.Visibility = Get-Visibilidad $ancha
+        # Con menos, el día se montaría encima del selector: se queda él solo en la primera fila.
+        [System.Windows.Controls.Grid]::SetRow($ui.SelectorModo, [int]($ui.Zona.ActualWidth -lt 820))
     })
     $ventana.Add_Activated({ Request-Repaso })
     $ventana.Add_SourceInitialized({
