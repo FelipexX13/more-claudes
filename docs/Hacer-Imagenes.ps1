@@ -21,7 +21,7 @@ $cuentas = @(
 )
 
 $antes = @{}
-foreach ($nombre in 'USERPROFILE', 'APPDATA', 'MORECLAUDES_CONFIG') { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
+foreach ($nombre in 'USERPROFILE', 'APPDATA', 'MORECLAUDES_CONFIG', 'MORECLAUDES_GITHUB') { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
 try {
     $ingles = [cultureinfo]::InvariantCulture
     $lista = foreach ($c in $cuentas) {
@@ -47,12 +47,24 @@ if "%~1"=="auth" type "%SITIO%\estado.json"
 if "%~2"=="/usage" type "%SITIO%\uso.txt"
 exit /b 0
 '@ -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
-    Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; idioma = 'en'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
+    Write-Texto "$base\cuentas.json" (@{ version = 1; rutaClaude = "$base\claude.cmd"; abrirEn = 'app'; idioma = 'en'; github = 'ana-example'; cuentas = @($lista) } | ConvertTo-Json -Depth 4)
+
+    # Un año de contribuciones inventado, siempre el mismo: poco al principio y más al final, con los fines de semana flojos.
+    $azar = New-Object Random 7
+    $domingo = (Get-Date).Date.AddDays(-[int](Get-Date).DayOfWeek - 52 * 7)
+    $dias = for ($n = 0; $domingo.AddDays($n) -le (Get-Date).Date; $n++) {
+        $finde = $n % 7 -in 0, 6
+        $cuantas = 0
+        if ($azar.NextDouble() -lt (0.35 + 0.45 * $n / 371) * $(if ($finde) { 0.4 } else { 1 })) { $cuantas = $azar.Next(1, 13) }
+        '<td data-date="{0:yyyy-MM-dd}" id="d{1}" data-level="{2}"></td><tool-tip for="d{1}">{3} contributions</tool-tip>' -f $domingo.AddDays($n), $n, [math]::Ceiling($cuantas / 3), $cuantas
+    }
+    Write-Texto "$base\github.html" ($dias -join "`n")
 
     [void][IO.Directory]::CreateDirectory("$base\AppData\Local")     # sin ella, PowerShell deja su caché en la carpeta actual
     $env:USERPROFILE = $base
     $env:APPDATA = "$base\AppData\Roaming"
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
+    $env:MORECLAUDES_GITHUB = "$base\github.html"
     & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$raiz\app\Interfaz.ps1" -Captura "$PSScriptRoot\ventana.png"
     if ($LASTEXITCODE) { throw 'No se ha podido dibujar la ventana.' }
 

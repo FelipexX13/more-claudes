@@ -15,7 +15,8 @@
     7. Botones de cada cuenta y dónde se abren
     8. Cuadro para añadir, quitar y ayudar a entrar
     9. Repaso: mirar qué ha cambiado
-   10. Arranque
+   10. GitHub: la gráfica de contribuciones
+   11. Arranque
 
   Uso:
     Interfaz.ps1                      abre la ventana
@@ -733,19 +734,11 @@ function New-Tarjeta([string]$Id) {
     $t.BotonReinicio.Add_Click({ Show-CuadroReinicio $this.Tag })
     $t.BotonEnlace.Add_Click({ Show-CuadroEnlace $this.Tag })
     $t.BotonCarpeta.Add_Click({ Edit-Carpeta $this.Tag })
-    $t.BotonColor.Add_Click({ Show-Paleta $this.Tag })
+    $t.BotonColor.Add_Click({ Edit-Color $this.Tag })
     $t.BotonNombre.Add_Click({ Edit-Nombre $this.Tag })
-    $t.BotonMas.Add_Click({
-        # El menú se abre debajo, con su lado derecho a la altura del botón.
-        $menu = $this.ContextMenu
-        $menu.PlacementTarget = $this
-        $menu.Placement = 'Bottom'
-        if ([System.Windows.SystemParameters]::MenuDropAlignment) { $menu.HorizontalOffset = 12 }
-        else { $menu.HorizontalOffset = $this.ActualWidth + 12 - $menu.MinWidth }
-        $menu.IsOpen = $true
-    })
+    $t.BotonMas.Add_Click({ Open-Menu $this })
     $t.OpcionNombre.Add_Click({ Edit-Nombre $this.Tag })
-    $t.OpcionColor.Add_Click({ Show-Paleta $this.Tag })
+    $t.OpcionColor.Add_Click({ Edit-Color $this.Tag })
     $t.OpcionQuitar.Add_Click({ Show-CuadroQuitar $this.Tag })
     $t.CampoNombre.Add_PreviewKeyDown({
         if ($_.Key -eq 'Return') { $_.Handled = $true; Save-Nombre $this.Tag -DevolverFoco }
@@ -753,6 +746,16 @@ function New-Tarjeta([string]$Id) {
     })
     $t.CampoNombre.Add_LostKeyboardFocus({ Save-Nombre $this.Tag })
     $t
+}
+
+# El menú de los tres puntos se abre debajo, con su lado derecho a la altura del botón.
+function Open-Menu($Boton) {
+    $menu = $Boton.ContextMenu
+    $menu.PlacementTarget = $Boton
+    $menu.Placement = 'Bottom'
+    if ([System.Windows.SystemParameters]::MenuDropAlignment) { $menu.HorizontalOffset = 12 }
+    else { $menu.HorizontalOffset = $Boton.ActualWidth + 12 - $menu.MinWidth }
+    $menu.IsOpen = $true
 }
 
 # Pinta una tarjeta con lo que se sabe ahora de su cuenta.
@@ -1250,6 +1253,7 @@ function Set-IdiomaVentana([string]$Idioma) {
         Set-Textos $script:TextosFijos
         Initialize-Paleta
         Show-Cuentas $script:Cuentas
+        Update-GitHub
     }
     Start-Trabajo 'Set-Idioma' -Con @{ Idioma = $Idioma } -EnFila -Mal {
         param($mensaje)
@@ -1304,17 +1308,27 @@ function Edit-Carpeta([string]$Id) {
     if ($elegida) { Save-Cambio $Id 'CarpetaTrabajo' $elegida }
 }
 
-function Show-Paleta([string]$Id) {
-    $cuenta = Get-CuentaDeLaLista $Id
-    $script:CuentaDePaleta = $Id
+# Abre los colores debajo de un botón, con el de ahora marcado. -AlElegir recibe (color, para).
+function Show-Paleta([string]$Color, $Boton, [scriptblock]$AlElegir, $Para) {
+    $script:EnPaleta = @{ Boton = $Boton; AlElegir = $AlElegir; Para = $Para }
     $primera = $ui.Colores.Children[0]
     foreach ($muestra in $ui.Colores.Children) {
-        $elegida = $muestra.Tag -eq $cuenta.Color
+        $elegida = $muestra.Tag -eq $Color
         if ($elegida) { $muestra.Content.Visibility = 'Visible'; $primera = $muestra } else { $muestra.Content.Visibility = 'Hidden' }
     }
-    $ui.Paleta.PlacementTarget = $script:Tarjetas[$Id].BotonColor
+    $ui.Paleta.PlacementTarget = $Boton
+    # Con el botón pegado a la derecha se abre hacia la izquierda, para no salirse. 218: lo que mide la paleta.
+    $x = $Boton.TranslatePoint((New-Object System.Windows.Point 0, 0), $ui.Lienzo).X
+    if ($x + 218 -gt $ui.Lienzo.ActualWidth) { $ui.Paleta.HorizontalOffset = $Boton.ActualWidth + 12 - 218 } else { $ui.Paleta.HorizontalOffset = -22 }
     $ui.Paleta.IsOpen = $true
     Set-Foco $primera
+}
+
+function Edit-Color([string]$Id) {
+    Show-Paleta (Get-CuentaDeLaLista $Id).Color $script:Tarjetas[$Id].BotonColor -Para $Id -AlElegir {
+        param($color, $id)
+        Save-Cambio $id 'Color' $color
+    }
 }
 
 # Las muestras de color se crean al arrancar y al cambiar de idioma, por sus nombres.
@@ -1340,7 +1354,7 @@ function Initialize-Paleta {
         Set-NombreAccesible $muestra (T $nombre)
         $muestra.Add_Click({
             $ui.Paleta.IsOpen = $false
-            Save-Cambio $script:CuentaDePaleta 'Color' $this.Tag
+            & $script:EnPaleta.AlElegir $this.Tag $script:EnPaleta.Para
         })
         [void]$ui.Colores.Children.Add($muestra)
     }
@@ -1351,8 +1365,7 @@ function Initialize-CierrePaleta {
     $ui.Paleta.Add_Closed({
         # Avisa con un poco de retraso: si ya se está cambiando un nombre, no se le quita el cursor.
         if ([System.Windows.Input.Keyboard]::FocusedElement -is [System.Windows.Controls.TextBox]) { return }
-        $t = $script:Tarjetas[$script:CuentaDePaleta]
-        if ($t) { [void]$t.BotonColor.Focus() }
+        [void]$script:EnPaleta.Boton.Focus()
     })
 }
 
@@ -1424,12 +1437,13 @@ function Submit-Cuadro {
 
 # Hace lo que pide el cuadro. Si sale bien se cierra; si no, lo explica en el mismo cuadro.
 function Invoke-Cuadro {
-    param([string]$Orden, [hashtable]$Con, [string]$Modulo = 'Motor', [switch]$RecargarCuentas)
+    param([string]$Orden, [hashtable]$Con, [string]$Modulo = 'Motor', [switch]$RecargarCuentas, [scriptblock]$Luego)     # -Luego recibe el resultado
     $script:Cuadro.Ocupado = $true
     Show-FalloCuadro ''
     Update-Cuadro
-    Start-Trabajo $Orden -Con $Con -Modulo $Modulo -EnFila -Para @{ Cuadro = $script:Cuadro; Recargar = [bool]$RecargarCuentas } -Bien {
+    Start-Trabajo $Orden -Con $Con -Modulo $Modulo -EnFila -Para @{ Cuadro = $script:Cuadro; Recargar = [bool]$RecargarCuentas; Luego = $Luego } -Bien {
         param($resultado, $para)
+        if ($para.Luego) { & $para.Luego $resultado }
         if ([object]::ReferenceEquals($script:Cuadro, $para.Cuadro)) { Hide-Cuadro }
         if ($para.Recargar) { Read-Cuentas }
     } -Mal {
@@ -1530,6 +1544,7 @@ function Start-Repaso {
     }
 
     Read-Fichas
+    Read-GitHub
 
     # Lo que queda solo hace falta en la terminal.
     if (Test-EnApp) { Hide-Mensaje 'claude'; Hide-Mensaje 'instalar'; return }
@@ -1617,8 +1632,9 @@ function Read-UsoTerminal([string]$Id, [switch]$Ya) {
     }
 }
 
-# El botón «Actualizar usos»: pregunta ahora mismo el uso de todas las cuentas.
+# El botón «Actualizar usos»: pregunta ahora mismo el uso de todas las cuentas. De paso, también mira GitHub.
 function Update-Usos {
+    Read-GitHub -Ya
     if (-not (Test-EnApp) -or $script:Actualizando.Count -or -not $script:Cuentas.Count) { return }
     Hide-Mensaje 'usos'
     $script:AvisosCerrados.Remove('uso')
@@ -1696,6 +1712,12 @@ function Read-Cuentas {
         param($resultado)
         $script:Modo = [string]$resultado[0]
     }
+    Start-Trabajo 'Get-GitHub' -EnFila -Bien {
+        param($resultado)
+        $script:GitHub.Usuario = $resultado[0].Usuario
+        if ($resultado[0].Color) { $script:ColorGitHub = $resultado[0].Color }
+        Update-GitHub
+    }
     Start-Trabajo 'Get-Cuentas' -EnFila -Bien {
         param($resultado)
         Hide-Mensaje 'cuentas'
@@ -1713,7 +1735,209 @@ function Read-Cuentas {
 }
 
 
-# ============ 10. ARRANQUE ============
+# ============ 10. GITHUB ============
+# Las contribuciones del último año, debajo de las tarjetas. Salen del perfil público: solo hace falta el usuario.
+
+$script:GitHub = @{ Usuario = ''; Dias = @(); Fallo = ''; Pedido = [datetime]::MinValue }
+$script:ColorGitHub = $script:Paleta['Verde']
+
+# Cambia de quién es la gráfica, con lo que devuelve Set-UsuarioGitHub. Sin nada, la quita.
+function Set-GitHub($Datos) {
+    $script:GitHub = @{ Usuario = [string]$Datos.Usuario; Dias = @($Datos.Dias | Where-Object { $_ }); Fallo = ''; Pedido = Get-Date }
+    Update-GitHub
+}
+
+# Los cinco tonos de la gráfica, de un día sin nada a los de más.
+function Get-TonosGitHub {
+    ConvertTo-Color '#383838'
+    # Con el verde salen los de GitHub, con los dos oscuros algo más claros para que se vean sobre la tarjeta.
+    if ($script:ColorGitHub -eq $script:Paleta['Verde']) { '#17532F', '#0B7A37', '#26A641', '#39D353' | ForEach-Object { ConvertTo-Color $_ }; return }
+    $tarjeta = $ui.Ventana.FindResource('Tarjeta').Color
+    foreach ($cuanto in 0.32, 0.54, 0.77, 1) { Join-Color $tarjeta (ConvertTo-Color $script:ColorGitHub) $cuanto }
+}
+
+# «Martes 20 de octubre: 13 contribuciones», al pasar el ratón por un día.
+function Get-TextoDiaGitHub($Dia, $Cultura) {
+    $fecha = $Dia.Fecha.ToString((T 'dddd d \d\e MMMM'), $Cultura)
+    $fecha = $fecha.Substring(0, 1).ToUpper() + $fecha.Substring(1)
+    if (-not $Dia.Cuantas) { (T '{0}: sin contribuciones' $fecha) }
+    elseif ($Dia.Cuantas -eq 1) { (T '{0}: 1 contribución' $fecha) }
+    else { (T '{0}: {1} contribuciones' $fecha $Dia.Cuantas) }
+}
+
+# Pinta la gráfica con lo que se sabe ahora. Mientras no hay datos se ven los cuadros vacíos, para que nada salte al llegar.
+function Update-GitHub {
+    $g = $script:GitHub
+    $ui.PanelGitHub.Visibility = Get-Visibilidad $g.Usuario
+    $ui.BotonGitHub.Visibility = Get-Visibilidad (-not $g.Usuario)
+    if (-not $g.Usuario) { return }
+
+    $cultura = [cultureinfo](T 'es-ES')
+    $hoy = (Get-Date).Date
+    $tonos = @(Get-TonosGitHub)
+    $pinceles = $tonos | ForEach-Object { New-Pincel $_ }
+    # GitHub va con la hora universal: por la noche ya enseña el día de mañana.
+    $dias = @($g.Dias | Where-Object { $_.Fecha -le $hoy })
+
+    # Los últimos 7 días, en grande.
+    $total = 0
+    $ui.SemanaGitHub.Children.Clear()
+    foreach ($atras in 6..0) {
+        $fecha = $hoy.AddDays(-$atras)
+        $dia = $dias | Select-Object -Last 7 | Where-Object { $_.Fecha -eq $fecha }
+        $d = New-Pieza 'PlantillaDia'
+        # Tres letras: el nombre corto de Windows en español es «ju».
+        $nombre = if ($atras) { $fecha.ToString('dddd', $cultura).Substring(0, 3) + ' ' + $fecha.Day } else { (T 'hoy') }
+        $d.NombreDia.Text = $cultura.TextInfo.ToTitleCase($nombre)
+        $d.CajaDia.Background = $pinceles[[int]$dia.Nivel]
+        if ($dia) {
+            $total += $dia.Cuantas
+            $d.CuantasDia.Text = $dia.Cuantas.ToString('N0', $cultura)
+            $d.CajaDia.ToolTip = Get-TextoDiaGitHub $dia $cultura
+            $oscuro = $ui.Ventana.FindResource('SobreDestacado')
+            if (-not $dia.Cuantas) { $d.CuantasDia.Foreground = $ui.Ventana.FindResource('TextoTenue') }
+            elseif ((Get-Contraste $tonos[$dia.Nivel] $oscuro.Color) -ge 4.5) { $d.CuantasDia.Foreground = $oscuro }
+            else { $d.CuantasDia.Foreground = [System.Windows.Media.Brushes]::White }
+        }
+        [void]$ui.SemanaGitHub.Children.Add($d.Raiz)
+    }
+
+    $ui.UsuarioGitHub.Text = $g.Usuario
+    $ui.TotalSemana.Text = ''
+    $ui.TotalGitHub.Text = ''
+    $ui.TextoGitHub.Text = ''
+    if ($dias) {
+        $ui.TotalSemana.Text = $total.ToString('N0', $cultura) + ' '
+        $ui.TextoSemana.Text = (T 'en los últimos 7 días')
+        $delAnio = ($dias | Measure-Object Cuantas -Sum).Sum
+        $ui.TotalGitHub.Text = $delAnio.ToString('N0', $cultura) + ' '
+        if ($delAnio -eq 1) { $ui.TextoGitHub.Text = (T 'contribución en el último año') } else { $ui.TextoGitHub.Text = (T 'contribuciones en el último año') }
+    }
+    elseif ($g.Fallo) { $ui.TextoSemana.Text = (T 'Sin datos de GitHub'); $ui.TextoGitHub.Text = $g.Fallo }
+    else { $ui.TextoSemana.Text = (T 'Leyendo GitHub…') }
+
+    # El año: un cuadro por día, de arriba abajo. Cada columna es una semana, de domingo a sábado.
+    $estilo = $ui.Ventana.FindResource('DiaGitHub')
+    $ui.DiasGitHub.Children.Clear()
+    foreach ($dia in $(if ($dias) { $dias } else { @($null) * 371 })) {
+        $cuadro = New-Object System.Windows.Shapes.Rectangle
+        $cuadro.Style = $estilo
+        $cuadro.Fill = $pinceles[[int]$dia.Nivel]
+        if ($dia) { $cuadro.ToolTip = Get-TextoDiaGitHub $dia $cultura }
+        [void]$ui.DiasGitHub.Children.Add($cuadro)
+    }
+
+    # El nombre de cada mes, encima de su primera semana. Si no le quedan tres semanas a la vista, no cabe.
+    $semanas = [int][math]::Ceiling($ui.DiasGitHub.Children.Count / 7)
+    $ui.MesesGitHub.Children.Clear()
+    $ui.MesesGitHub.ColumnDefinitions.Clear()
+    for ($s = 0; $s -lt $semanas; $s++) {
+        $ui.MesesGitHub.ColumnDefinitions.Add((New-Object System.Windows.Controls.ColumnDefinition))
+        if (-not $dias -or $s + 2 -ge $semanas) { continue }
+        $mes = $dias[$s * 7].Fecha
+        if (($s -and $dias[($s - 1) * 7].Fecha.Month -eq $mes.Month) -or $dias[($s + 2) * 7].Fecha.Month -ne $mes.Month) { continue }
+        $texto = New-Object System.Windows.Controls.TextBlock
+        $texto.Text = $cultura.TextInfo.ToTitleCase($mes.ToString('MMM', $cultura).Replace('.', ''))
+        $texto.FontSize = 12.5
+        $texto.Foreground = $ui.Ventana.FindResource('TextoTenue')
+        [System.Windows.Controls.Grid]::SetColumn($texto, $s)
+        [System.Windows.Controls.Grid]::SetColumnSpan($texto, [math]::Min(4, $semanas - $s))
+        [void]$ui.MesesGitHub.Children.Add($texto)
+    }
+    Set-FormaGitHub
+    Set-LadoGitHub
+}
+
+# La semana y el año van lado a lado si caben; si no, el año debajo.
+function Set-FormaGitHub {
+    $ancho = $ui.PanelGitHub.ActualWidth
+    $script:GitHubJuntos = $ancho -ge 1000
+    $columnas = 2 - [int]$script:GitHubJuntos
+    [System.Windows.Controls.Grid]::SetColumnSpan($ui.BloqueSemana, $columnas)
+    [System.Windows.Controls.Grid]::SetColumnSpan($ui.BloqueAnio, $columnas)
+    [System.Windows.Controls.Grid]::SetColumn($ui.BloqueAnio, [int]$script:GitHubJuntos)
+    [System.Windows.Controls.Grid]::SetRow($ui.BloqueAnio, [int](-not $script:GitHubJuntos))
+    if ($script:GitHubJuntos) { $ui.BloqueAnio.Margin = '32,0,0,0'; $ui.CabeceraAnio.MinHeight = 37 }
+    else { $ui.BloqueAnio.Margin = '0,20,0,0'; $ui.CabeceraAnio.MinHeight = 0 }
+    # El motivo de un fallo necesita ese sitio.
+    $ui.UsuarioGitHub.Visibility = Get-Visibilidad ($ancho -ge 560 -and ($script:GitHub.Dias -or -not $script:GitHub.Fallo))
+}
+
+# El año entero cabe siempre: los cuadros crecen y encogen con la ventana.
+function Set-LadoGitHub {
+    $lado = $ui.MesesGitHub.ActualWidth / $ui.MesesGitHub.ColumnDefinitions.Count
+    if (-not $lado) { return }
+    $ui.DiasGitHub.ItemWidth = $lado
+    $ui.DiasGitHub.ItemHeight = $lado
+    $ui.DiasGitHub.Height = 7 * $lado + 1      # 1 de más: con el redondeo podría no caber el sábado
+    $hueco = if ($lado -lt 10) { 0.5 } else { 1.5 }
+    $ui.DiasGitHub.Resources['HuecoDia'] = [System.Windows.Thickness]::new($hueco)      # con New-Object, WPF no lo reconoce
+    # Los 7 días, igual de altos que el año si van a su lado. 22: el nombre de cada día.
+    $ui.SemanaGitHub.Height = 22 + $(if ($script:GitHubJuntos) { 7 * $lado } else { 60 })
+}
+
+# Mira GitHub cada cuarto de hora, o al minuto si ha fallado. Con -Ya, sin esperar.
+function Read-GitHub([switch]$Ya) {
+    $g = $script:GitHub
+    if (-not $g.Usuario -or @($script:Trabajos | Where-Object { $_.Orden -eq 'Get-ContribucionesGitHub' }).Count) { return }
+    $espera = if ($g.Fallo) { 1 } else { 15 }
+    if (-not $Ya -and ((Get-Date) - $g.Pedido).TotalMinutes -lt $espera) { return }
+    $g.Pedido = Get-Date
+    Start-Trabajo 'Get-ContribucionesGitHub' -Con @{ Usuario = $g.Usuario } -Para $g.Usuario -Segundos 30 -Bien {
+        param($resultado, $usuario)
+        if ($usuario -ne $script:GitHub.Usuario) { return }      # mientras tanto se ha cambiado o quitado
+        $primera = -not $script:GitHub.Dias
+        $script:GitHub.Dias = $resultado
+        $script:GitHub.Fallo = ''
+        Update-GitHub
+        if ($primera -and (Test-Animar)) {
+            foreach ($pieza in $ui.SemanaGitHub, $ui.DiasGitHub) { $pieza.BeginAnimation([System.Windows.UIElement]::OpacityProperty, (New-Animacion 0.3 1 500)) }
+        }
+    } -Mal {
+        param($mensaje, $usuario)
+        if ($usuario -ne $script:GitHub.Usuario) { return }
+        $script:GitHub.Fallo = $mensaje      # si ya había gráfica, se queda la última
+        Update-GitHub
+    }
+}
+
+function Show-CuadroGitHub {
+    Show-Cuadro -Titulo (T 'Tu usuario de GitHub') -Texto (T 'Escribe tu usuario y aquí saldrán tus contribuciones del último año. Se leen de tu perfil público, sin contraseña.') `
+        -Boton (T 'Conectar') -ConCampo -Valor $script:GitHub.Usuario -MaximoLetras 100 -AlAceptar {
+            param($usuario)
+            Invoke-Cuadro 'Set-UsuarioGitHub' @{ Usuario = $usuario } -Luego {
+                param($resultado)
+                Set-GitHub $resultado[0]
+                $ui.Ventana.UpdateLayout()
+                $ui.PanelGitHub.BringIntoView()
+            }
+        }
+}
+
+function Edit-ColorGitHub {
+    Show-Paleta $script:ColorGitHub $ui.BotonMasGitHub {
+        param($color)
+        if ($color -eq $script:ColorGitHub) { return }
+        $script:ColorGitHub = $color
+        Start-Cambio { Hide-Mensaje 'github'; Update-GitHub }
+        Start-Trabajo 'Set-ColorGitHub' -Con @{ Color = $color } -EnFila -Mal {
+            param($mensaje)
+            Show-Mensaje 'github' $mensaje -Fallo
+        }
+    }
+}
+
+function Remove-GitHub {
+    Start-Cambio { Set-GitHub }
+    [void]$ui.BotonGitHub.Focus()
+    Start-Trabajo 'Set-UsuarioGitHub' -Con @{ Usuario = '' } -EnFila -Mal {
+        param($mensaje)
+        Show-Mensaje 'github' $mensaje -Fallo
+    }
+}
+
+
+# ============ 11. ARRANQUE ============
 
 # La ventana tal como se ve, en una imagen.
 function New-Foto([double]$escala) {
@@ -1748,7 +1972,7 @@ function Open-Ventana {
     })
     $relojFichas = New-Object System.Windows.Threading.DispatcherTimer
     $relojFichas.Interval = [timespan]::FromMinutes(1)
-    $relojFichas.Add_Tick({ Update-Hoy; Show-Reinicios; Read-Fichas })
+    $relojFichas.Add_Tick({ Update-Hoy; Show-Reinicios; Read-Fichas; Read-GitHub })
     if (-not $Captura) { $relojFichas.Start() }
     $script:Hilos = New-Hilos 6
     $script:HiloEnFila = New-Hilos 1
@@ -1782,6 +2006,13 @@ function Open-Ventana {
     $ui.BotonAbrirTodas.Add_Click({ Open-Todas })
     $ui.BotonAnadir.Add_Click({ Show-CuadroAnadir })
     $ui.BotonActualizar.Add_Click({ Update-Usos })
+    $ui.BotonGitHub.Add_Click({ Show-CuadroGitHub })
+    $ui.BotonMasGitHub.Add_Click({ Open-Menu $this })
+    $ui.OpcionColorGitHub.Add_Click({ Edit-ColorGitHub })
+    $ui.OpcionUsuarioGitHub.Add_Click({ Show-CuadroGitHub })
+    $ui.OpcionQuitarGitHub.Add_Click({ Remove-GitHub })
+    $ui.PanelGitHub.Add_SizeChanged({ if ($_.WidthChanged) { Set-FormaGitHub } })
+    $ui.MesesGitHub.Add_SizeChanged({ Set-LadoGitHub })
     $ui.IdiomaEN.Add_Checked({ if (-not $script:PintandoModo) { Set-IdiomaVentana 'en' } })
     $ui.IdiomaES.Add_Checked({ if (-not $script:PintandoModo) { Set-IdiomaVentana 'es' } })
     $ui.ModoApp.Add_Checked({ if (-not $script:PintandoModo) { Set-ModoVentana 'app' } })
@@ -1802,6 +2033,7 @@ function Open-Ventana {
         $ancha = $ui.Zona.ActualWidth -ge 560
         $ui.CajaActualizar.Visibility = Get-Visibilidad $ancha
         $ui.TextoAbrirEn.Visibility = Get-Visibilidad $ancha
+        $ui.TextoConectar.Visibility = Get-Visibilidad $ancha
         # Con menos, el día se montaría encima del selector: se queda él solo en la primera fila.
         [System.Windows.Controls.Grid]::SetRow($ui.SelectorModo, [int]($ui.Zona.ActualWidth -lt 820))
     })
@@ -1857,7 +2089,7 @@ function Open-Ventana {
 
     # Si se cierra justo después de pulsar un botón, se le deja acabar.
     $limite = (Get-Date).AddSeconds(15)
-    while (@($script:Trabajos | Where-Object { $script:DelRepaso -notcontains $_.Orden -and $_.Orden -ne 'Get-UsoCuenta' -and -not $_.Espera.IsCompleted }).Count -and (Get-Date) -lt $limite) {
+    while (@($script:Trabajos | Where-Object { $script:DelRepaso -notcontains $_.Orden -and $_.Orden -notin 'Get-UsoCuenta', 'Get-ContribucionesGitHub' -and -not $_.Espera.IsCompleted }).Count -and (Get-Date) -lt $limite) {
         Start-Sleep -Milliseconds 50
     }
 }

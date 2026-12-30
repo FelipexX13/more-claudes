@@ -109,7 +109,7 @@ $ajenas = @{
     CLAUDE_CONFIG_DIR = "$base\de otra cuenta"
 }
 
-$antes = @{ USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; MORECLAUDES_IDIOMA = $env:MORECLAUDES_IDIOMA; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG }
+$antes = @{ USERPROFILE = $env:USERPROFILE; APPDATA = $env:APPDATA; LOCALAPPDATA = $env:LOCALAPPDATA; MORECLAUDES_IDIOMA = $env:MORECLAUDES_IDIOMA; MORECLAUDES_CONFIG = $env:MORECLAUDES_CONFIG; MORECLAUDES_GITHUB = $env:MORECLAUDES_GITHUB }
 foreach ($nombre in $ajenas.Keys) { $antes[$nombre] = [Environment]::GetEnvironmentVariable($nombre) }
 
 try {
@@ -117,6 +117,7 @@ try {
     $env:APPDATA = "$perfil\AppData\Roaming"
     $env:LOCALAPPDATA = "$perfil\AppData\Local"
     $env:MORECLAUDES_CONFIG = "$base\cuentas.json"
+    $env:MORECLAUDES_GITHUB = "$base\github.html"
     foreach ($nombre in $ajenas.Keys) { [Environment]::SetEnvironmentVariable($nombre, $ajenas[$nombre]) }
     $env:MORECLAUDES_IDIOMA = 'es'
     Import-Module "$app\Idioma.psm1", "$app\Motor.psm1", "$app\Escritorio.psm1" -Force -DisableNameChecking
@@ -373,6 +374,41 @@ try {
         Assert-Igual @(Get-UsoCuenta cuenta2).Count 0
         Assert-Igual @(Get-UsoCuenta cuenta1).Count 0
         Reset-Cuentas
+    }
+
+    Write-Host "`nGitHub"
+
+    # Como la página de verdad: los números van en una etiqueta aparte y los días, desordenados.
+    $pagina = '<td data-date="2026-12-29" id="d-2" data-level="4" class="x"></td> <tool-tip id="t2" for="d-2" class="y">1,204 contributions on December 29th.</tool-tip>
+        <td data-date="2026-12-27" id="d-0" data-level="0"></td> <tool-tip for="d-0">No contributions on December 27th.</tool-tip>
+        <td data-date="2026-12-28" id="d-1" data-level="1"></td> <tool-tip for="d-1">1 contribution on December 28th.</tool-tip>'
+    Test-Caso 'lee los días de la gráfica, en orden y con su número' {
+        Write-Texto $env:MORECLAUDES_GITHUB $pagina
+        $d = @(Get-ContribucionesGitHub 'ana')
+        Assert-Igual $d.Fecha.Day 27, 28, 29
+        Assert-Igual $d.Cuantas 0, 1, 1204
+        Assert-Igual $d.Nivel 0, 1, 4
+    }
+    Test-Caso 'guarda el usuario, también pegado como dirección, y se puede quitar' {
+        foreach ($escrito in 'ana-9', ' @ana-9 ', 'https://github.com/ana-9/', 'github.com/ana-9?tab=repositories') {
+            $r = Set-UsuarioGitHub $escrito
+            Assert-Igual $r.Usuario, $r.Dias.Count, (Get-GitHub).Usuario 'ana-9', 3, 'ana-9'
+        }
+        Assert-Igual @(Get-Cuentas).Count 2
+        Assert-Igual (Get-GitHub).Color ''
+        Set-ColorGitHub '#a78fe0'
+        Assert-Falla { Set-ColorGitHub 'morado' } 'no vale'
+        Assert-Igual (Set-UsuarioGitHub '').Dias.Count 0
+        # Al quitarla se recuerda el color, por si se vuelve a conectar.
+        Assert-Igual (Get-GitHub).Usuario, (Get-GitHub).Color '', '#A78FE0'
+    }
+    Test-Caso 'un usuario que no vale o una página cambiada dan error y no se guardan' {
+        foreach ($malo in 'dos palabras', '@', '../otra') { Assert-Falla { Set-UsuarioGitHub $malo } 'no es un usuario' }
+        foreach ($cambiada in '<html></html>', ($pagina -replace 'contribution', 'aporte'), ($pagina -replace 'data-level', 'data-otro')) {
+            Write-Texto $env:MORECLAUDES_GITHUB $cambiada
+            Assert-Falla { Set-UsuarioGitHub 'ana' } 'sin la gráfica'
+        }
+        Assert-Igual (Get-GitHub).Usuario ''
     }
 
     Write-Host "`nAbrir cada cuenta"

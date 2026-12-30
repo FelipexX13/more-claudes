@@ -291,6 +291,83 @@ function Set-Modo {
 
 
 # ---------------------------------------------------------------------------
+# GitHub: la gráfica de contribuciones
+# ---------------------------------------------------------------------------
+
+function Get-GitHub {
+    # De quién es la gráfica (vacío si no se ha conectado) y de qué color (vacío si no se ha elegido).
+    [CmdletBinding()]
+    param()
+    $datos = Read-Datos
+    [pscustomobject]@{
+        Usuario = "$($datos.github)"
+        Color   = if ("$($datos.colorGitHub)" -match '^#[0-9A-Fa-f]{6}$') { "$($datos.colorGitHub)" } else { '' }
+    }
+}
+
+function Set-ColorGitHub {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Color)
+    $datos = Read-Datos
+    Set-Campo $datos 'colorGitHub' (Confirm-Color $Color)
+    Save-Datos $datos
+}
+
+function Set-UsuarioGitHub {
+    # Comprueba que el usuario existe, lo guarda y devuelve sus contribuciones. Vacío, quita la gráfica.
+    [CmdletBinding()]
+    param([AllowEmptyString()][string]$Usuario)
+    # También vale pegar la dirección del perfil o escribirlo con la @.
+    $u = $Usuario.Trim() -replace '^(https?://)?(www\.)?github\.com/', '' -replace '^@', '' -replace '[/?#].*$', ''
+    $dias = @()
+    if ($Usuario) { $dias = @(Get-ContribucionesGitHub $u) }
+    $datos = Read-Datos
+    Set-Campo $datos 'github' $u
+    Save-Datos $datos
+    [pscustomobject]@{ Usuario = $u; Dias = $dias }
+}
+
+function Get-ContribucionesGitHub {
+    # Los días del último año, en orden: fecha, cuántas contribuciones y nivel de color (de 0 a 4).
+    # Sale de la página pública del perfil, así que no hace falta iniciar sesión. GitHub no documenta esa página.
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Usuario)
+    if ($Usuario -notmatch '^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$') { throw (T '«{0}» no es un usuario de GitHub. Es lo que sale en la dirección de tu perfil, después de github.com/.' $Usuario) }
+    # MORECLAUDES_GITHUB permite probar con una página guardada, sin internet.
+    if ($env:MORECLAUDES_GITHUB) { $pagina = [IO.File]::ReadAllText($env:MORECLAUDES_GITHUB) }
+    else {
+        $ProgressPreference = 'SilentlyContinue'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        # La cabecera es la que manda la web de GitHub. Sin ella, si el usuario no existe se corta la conexión en vez de dar un 404.
+        try { $pagina = (Invoke-WebRequest "https://github.com/users/$Usuario/contributions" -Headers @{ 'X-Requested-With' = 'XMLHttpRequest' } -UseBasicParsing -TimeoutSec 20).Content }
+        catch {
+            if ($_.Exception.Response.StatusCode -eq 404) { throw (T 'No hay ningún usuario «{0}» en GitHub.' $Usuario) }
+            throw (T 'No se ha podido leer GitHub. Comprueba la conexión y prueba otra vez. {0}' (Get-Motivo $_))
+        }
+    }
+
+    # El número de cada día solo está en su etiqueta: «13 contributions on October 20th.».
+    $cuantas = @{}
+    foreach ($m in [regex]::Matches($pagina, '<tool-tip[^>]*\bfor="([^"]+)"[^>]*>\s*([\d,]+) contribution')) {
+        $cuantas[$m.Groups[1].Value] = [int]$m.Groups[2].Value.Replace(',', '')
+    }
+    $dias = @(foreach ($m in [regex]::Matches($pagina, '<td[^>]*\bdata-date="([\d-]{10})"[^>]*>')) {
+        $id = [regex]::Match($m.Value, '\bid="([^"]+)"').Groups[1].Value
+        [pscustomobject]@{
+            Fecha   = [datetime]::ParseExact($m.Groups[1].Value, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture)
+            Cuantas = [int]$cuantas[$id]
+            Nivel   = [int][regex]::Match($m.Value, '\bdata-level="([0-4])"').Groups[1].Value
+        }
+    })
+    # Días con color y sin número, o al revés: la página ha cambiado. Mejor decirlo que enseñar ceros.
+    if (-not $dias -or ($dias | Where-Object { [bool]$_.Nivel -ne [bool]$_.Cuantas })) {
+        throw (T 'GitHub ha contestado sin la gráfica. Puede que el perfil sea privado o que GitHub haya cambiado su página; mira si hay una versión nueva de More Claudes.')
+    }
+    $dias | Sort-Object Fecha
+}
+
+
+# ---------------------------------------------------------------------------
 # Entorno: que a cada cuenta no le llegue nada de otra
 # ---------------------------------------------------------------------------
 
@@ -771,6 +848,7 @@ function Get-Avisos {
 
 
 # Las cuatro de la última línea las usa Sesion.ps1.
-Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Set-Idioma, Find-Claude, Get-EstadoCuenta, Get-UsoCuenta,
+Export-ModuleMember -Function Get-Cuentas, Add-Cuenta, Set-Cuenta, Remove-Cuenta, Get-Modo, Set-Modo, Set-Idioma,
+    Get-GitHub, Set-UsuarioGitHub, Set-ColorGitHub, Get-ContribucionesGitHub, Find-Claude, Get-EstadoCuenta, Get-UsoCuenta,
     Start-Cuenta, Start-TodasLasCuentas, Install-ClaudeCode, Get-Avisos,
     Get-CuentaPorId, Get-EntornoCuenta, Get-NavegadorPrivado, Test-MismaSesion

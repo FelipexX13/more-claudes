@@ -409,6 +409,20 @@
             <Setter Property="VerticalContentAlignment" Value="Stretch"/>
         </Style>
 
+        <!-- Un día en la gráfica de GitHub. El hueco entre cuadros lo pone Interfaz.ps1, según lo que quepa. -->
+        <Style x:Key="DiaGitHub" TargetType="Rectangle">
+            <Setter Property="RadiusX" Value="2"/>
+            <Setter Property="RadiusY" Value="2"/>
+            <Setter Property="Margin" Value="{DynamicResource HuecoDia}"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="80"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Stroke" Value="{StaticResource Texto}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Geometry x:Key="MarcaGitHub">M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z</Geometry>
+
         <!-- ============ 3. PLANTILLAS ============ -->
 
         <!-- La tarjeta de una cuenta. Los textos y el color los pone Interfaz.ps1. -->
@@ -584,6 +598,19 @@
             </Border>
         </DataTemplate>
 
+        <!-- Uno de los últimos 7 días de GitHub: su nombre y, sobre su color, cuántas contribuciones -->
+        <DataTemplate x:Key="PlantillaDia">
+            <DockPanel>
+                <TextBlock x:Name="NombreDia" DockPanel.Dock="Top" Height="20" Margin="0,0,0,2" FontSize="12.5"
+                           HorizontalAlignment="Center" Foreground="{StaticResource TextoTenue}"/>
+                <Border x:Name="CajaDia" CornerRadius="5" Margin="3,1.5" Padding="4" ToolTipService.InitialShowDelay="80">
+                    <Viewbox StretchDirection="DownOnly">
+                        <TextBlock x:Name="CuantasDia" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="24" FontWeight="SemiBold"/>
+                    </Viewbox>
+                </Border>
+            </DockPanel>
+        </DataTemplate>
+
         <!-- Un aviso o un error, encima de las tarjetas -->
         <DataTemplate x:Key="PlantillaMensaje">
             <Border Margin="6,0,6,8" Padding="16,11,8,11" CornerRadius="8" Background="{StaticResource Tarjeta}"
@@ -679,6 +706,57 @@
                     <UniformGrid x:Name="Tarjetas" Columns="2"/>
                     <TextBlock x:Name="TextoVacio" Visibility="Collapsed" HorizontalAlignment="Center" TextAlignment="Center"
                                TextWrapping="Wrap" Margin="24,72" Foreground="{StaticResource TextoSuave}"/>
+
+                    <!-- GitHub: los últimos 7 días en grande y, al lado, todo el año. En una ventana estrecha el año va debajo.
+                         Los días y los meses los pone Interfaz.ps1. -->
+                    <Border x:Name="PanelGitHub" Visibility="Collapsed" Margin="6" Padding="20" CornerRadius="8"
+                            Background="{StaticResource Tarjeta}" BorderBrush="{StaticResource Linea}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="2*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <StackPanel x:Name="BloqueSemana">
+                                <DockPanel MinHeight="40" Margin="0,-6,40,0">
+                                    <Path Data="{StaticResource MarcaGitHub}" Fill="{StaticResource Texto}" Stretch="Uniform" Width="24" Height="24"
+                                          VerticalAlignment="Top" Margin="0,11,12,0"/>
+                                    <!-- Pegados, como el día de arriba -->
+                                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Bottom" Foreground="{StaticResource TextoSuave}"
+                                               AutomationProperties.LiveSetting="Polite"><Run x:Name="TotalSemana" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="32" FontWeight="SemiBold" Foreground="{StaticResource Texto}"/><Run x:Name="TextoSemana"/></TextBlock>
+                                </DockPanel>
+                                <UniformGrid x:Name="SemanaGitHub" Rows="1" Margin="-3,8,-3,0"/>
+                            </StackPanel>
+
+                            <StackPanel x:Name="BloqueAnio">
+                                <Grid x:Name="CabeceraAnio">
+                                    <TextBlock TextWrapping="Wrap" VerticalAlignment="Bottom" Margin="0,0,40,5"
+                                               Foreground="{StaticResource TextoSuave}"><Run x:Name="TotalGitHub" FontWeight="SemiBold" Foreground="{StaticResource Texto}"/><Run x:Name="TextoGitHub"/></TextBlock>
+                                </Grid>
+                                <Grid x:Name="MesesGitHub" Height="20" Margin="0,8,0,2"/>
+                                <!-- Sin redondear a píxeles, para que todos los huecos sean iguales -->
+                                <WrapPanel x:Name="DiasGitHub" Orientation="Vertical" UseLayoutRounding="False"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <TextBlock x:Name="UsuarioGitHub" VerticalAlignment="Center" Foreground="{StaticResource TextoSuave}"/>
+                                <Button x:Name="BotonMasGitHub" Style="{StaticResource BotonIcono}" Content="&#xE712;"
+                                        Margin="6,0,-8,0" ToolTip="Más opciones">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Style="{StaticResource Menu}">
+                                            <MenuItem x:Name="OpcionColorGitHub" Style="{StaticResource MenuOpcion}" Icon="&#xE790;" Header="Cambiar color"/>
+                                            <MenuItem x:Name="OpcionUsuarioGitHub" Style="{StaticResource MenuOpcion}" Icon="&#xE70F;" Header="Cambiar usuario"/>
+                                            <MenuItem x:Name="OpcionQuitarGitHub" Style="{StaticResource MenuOpcion}" Icon="&#xE738;" Header="Quitar GitHub"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -696,11 +774,18 @@
                         </StackPanel>
                     </Grid>
                 </Button>
-                <Button x:Name="BotonAnadir" Style="{StaticResource BotonDiscreto}" HorizontalAlignment="Left" MinHeight="44"
+                <Button x:Name="BotonAnadir" DockPanel.Dock="Left" Style="{StaticResource BotonDiscreto}" MinHeight="44"
                         Margin="-10,0,0,0" AutomationProperties.Name="Añadir cuenta">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icono}" Text="&#xE710;" FontSize="14" Margin="0,0,10,0"/>
                         <TextBlock Text="Añadir cuenta" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="BotonGitHub" Visibility="Collapsed" Style="{StaticResource BotonDiscreto}" HorizontalAlignment="Left" MinHeight="44"
+                        Margin="4,0,0,0" ToolTip="Conectar GitHub" AutomationProperties.Name="Conectar GitHub">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource MarcaGitHub}" Fill="{StaticResource TextoSuave}" Stretch="Uniform" Width="16" Height="16"/>
+                        <TextBlock x:Name="TextoConectar" Text="Conectar GitHub" VerticalAlignment="Center" Margin="10,0,0,0"/>
                     </StackPanel>
                 </Button>
             </DockPanel>

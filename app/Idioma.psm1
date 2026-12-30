@@ -223,6 +223,29 @@ $script:Ingles = @{
     'App de Claude' = 'Claude app'
     'Cancelar' = 'Cancel'
     'Idioma' = 'Language'
+    '«{0}» no es un usuario de GitHub. Es lo que sale en la dirección de tu perfil, después de github.com/.' =
+        '"{0}" is not a GitHub username. It is what your profile address shows after github.com/.'
+    'No hay ningún usuario «{0}» en GitHub.' = 'There is no user "{0}" on GitHub.'
+    'No se ha podido leer GitHub. Comprueba la conexión y prueba otra vez. {0}' =
+        'GitHub could not be read. Check your connection and try again. {0}'
+    'GitHub ha contestado sin la gráfica. Puede que el perfil sea privado o que GitHub haya cambiado su página; mira si hay una versión nueva de More Claudes.' =
+        'GitHub answered without the graph. The profile may be private, or GitHub may have changed its page; check for a new version of More Claudes.'
+    'Conectar GitHub' = 'Connect GitHub'
+    'Conectar' = 'Connect'
+    'Tu usuario de GitHub' = 'Your GitHub username'
+    'Escribe tu usuario y aquí saldrán tus contribuciones del último año. Se leen de tu perfil público, sin contraseña.' =
+        'Type your username and your contributions from the last year will show up here. They are read from your public profile, no password needed.'
+    'Cambiar usuario' = 'Change user'
+    'Quitar GitHub' = 'Remove GitHub'
+    'Leyendo GitHub…' = 'Reading GitHub…'
+    'Sin datos de GitHub' = 'No GitHub data'
+    'en los últimos 7 días' = 'in the last 7 days'
+    'contribución en el último año' = 'contribution in the last year'
+    'contribuciones en el último año' = 'contributions in the last year'
+    '{0}: sin contribuciones' = '{0}: no contributions'
+    '{0}: 1 contribución' = '{0}: 1 contribution'
+    '{0}: {1} contribuciones' = '{0}: {1} contributions'
+    'dddd d \d\e MMMM' = 'dddd, MMMM d'
 }
 
 function T([string]$Texto) {

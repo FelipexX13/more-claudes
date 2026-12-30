@@ -13,7 +13,7 @@
 
 [Get started](#get-started) | [Questions](#questions) | [Español](#español)
 
-<img src="docs/ventana.png" width="820" alt="The More Claudes window with two accounts. Each one shows its email, plan, session and weekly usage, and a button to open it.">
+<img src="docs/ventana.png" width="820" alt="The More Claudes window with two accounts. Each one shows its email, plan, session and weekly usage, and a button to open it. Below, the GitHub contributions of the last 7 days and of the last year.">
 
 </div>
 
@@ -22,6 +22,7 @@
 - **Several accounts at once.** Personal, work and as many as you like, without signing out of any.
 - **What you have left in each one.** Session and weekly usage, when they reset, and which account has the most available. It refreshes on its own or with a button.
 - **Tells you when you can come back.** If you run out on an account, Windows notifies you when it resets. Keep More Claudes open or minimized, with **Claude app** selected at the top.
+- **Your GitHub year.** Click **Connect GitHub**, type your username and your contributions show up below the accounts: the last 7 days up front, and the whole year next to them, in the color you like. No password: it reads your public profile.
 - **App or terminal.** Opens the Claude desktop app, or Claude Code with the accounts side by side.
 - **Nothing to install.** It is a folder: extract it and open it.
 - **English and Spanish.** Switch with **EN / ES** in the top right corner.
@@ -70,6 +71,8 @@ So you can read everything it does before opening it: it is all text files. Wind
 Claude keeps your sign-ins in your user folder. More Claudes does not read your passwords or keys, and has no server to send anything to.
 
 For the cards, it reads the email, plan and usage that Claude leaves on your PC. To refresh them, it runs Claude Code's own `/usage` command.
+
+If you connect GitHub, it asks github.com for the public contributions of the username you typed. Nothing else is sent.
 </details>
 
 <details>
@@ -105,7 +108,7 @@ Found a bug or have an idea? [Open an issue](../../issues/new/choose) or see [ho
 
 ## Español
 
-More Claudes abre varias cuentas de Claude a la vez en Windows, cada una con su inicio de sesión. Cada tarjeta enseña el correo, el plan, el uso de la sesión y de la semana, y cuándo se reinician.
+More Claudes abre varias cuentas de Claude a la vez en Windows, cada una con su inicio de sesión. Cada tarjeta enseña el correo, el plan, el uso de la sesión y de la semana, y cuándo se reinician. Si conectas GitHub, debajo salen tus contribuciones de los últimos 7 días y del último año.
 
 [Descarga el zip](../../releases/latest/download/MoreClaudes.zip), descomprímelo y haz doble clic en **Abrir More Claudes**. El idioma se cambia arriba a la derecha, con **EN / ES**. La guía completa en español está en [`LEEME.txt`](LEEME.txt).
 

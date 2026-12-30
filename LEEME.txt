@@ -59,6 +59,20 @@ Claudes abierto, con "App de Claude" elegido arriba; puede estar minimizado.
 cada plan: un 50 % de Max da para más que un 50 % de Pro.
 
 
+TU GRÁFICA DE GITHUB
+
+Pulsa "Conectar GitHub", abajo, y escribe tu usuario. Debajo de las cuentas salen tus
+contribuciones: los últimos 7 días en grande, con el número de cada uno, y todo el año en
+cuadros pequeños. Cuanto más vivo el color, más hubo. Al pasar el ratón por un cuadro ves
+la fecha y cuántas. Se actualiza sola cada 15 minutos.
+
+No pide contraseña: es lo que cualquiera ve en tu perfil. Las de repositorios privados solo
+salen si en tu perfil de GitHub, en "Contribution settings", está marcado "Private
+contributions".
+
+Para cambiar el color, el usuario o quitarla, usa los tres puntos de la gráfica.
+
+
 APP DE CLAUDE O TERMINAL
 
 Arriba eliges dónde se abren:
@@ -102,6 +116,7 @@ PC, crea el zip de nuevo.
 
 DÓNDE GUARDA LAS COSAS
 
-- Nombres, colores y carpetas de las cuentas: cuentas.json, en esta carpeta.
+- Nombres, colores y carpetas de las cuentas, y tu usuario de GitHub: cuentas.json, en
+  esta carpeta.
 - Cuenta 1: donde siempre, porque es tu Claude normal.
 - Las demás: en .claude-cuentas, dentro de tu carpeta de usuario.

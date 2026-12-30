@@ -9,10 +9,10 @@ Quien la usa puede no ser técnico: explícale los cambios en español sencillo 
 | Archivo | Qué hace |
 |---|---|
 | `Abrir More Claudes.cmd` | Abre la ventana con doble clic |
-| `cuentas.json` | Dónde se abren las cuentas (`abrirEn`) y el idioma (`idioma`) y la lista: nombre, color y carpetas. Se crea al guardar el primer cambio y no se sube a GitHub |
+| `cuentas.json` | Dónde se abren las cuentas (`abrirEn`), el idioma (`idioma`), el usuario y el color de la gráfica de GitHub (`github` y `colorGitHub`) y la lista: nombre, color y carpetas. Se crea al guardar el primer cambio y no se sube a GitHub |
 | `app/Interfaz.xaml` | Aspecto de la ventana |
 | `app/Interfaz.ps1` | Lo que hace cada botón |
-| `app/Motor.psm1` | Cuentas, búsqueda de Claude Code y apertura de terminales |
+| `app/Motor.psm1` | Cuentas, búsqueda de Claude Code, apertura de terminales y contribuciones de GitHub |
 | `app/Escritorio.psm1` | Abre la app de escritorio de Claude con los datos de una cuenta y lee su correo, su plan y lo que lleva gastado |
 | `app/Idioma.psm1` | Los textos en inglés y la función `T`, que da cada texto en el idioma elegido |
 | `app/Sesion.ps1` | Se ejecuta dentro de cada terminal: prepara el entorno, inicia sesión si falta y abre `claude` |
@@ -43,6 +43,16 @@ El selector de arriba cambia `abrirEn` en `cuentas.json`. Si no está la app de 
 - Una cuenta con `carpetaConfig` vacía usa la carpeta normal de Claude, `%USERPROFILE%\.claude`, sin definir esa variable.
 - `app/Sesion.ps1` quita las variables `ANTHROPIC_*` y `CLAUDE*` heredadas que cambiarían de cuenta. Si una sesión entra con la cuenta equivocada, empieza a mirar por ahí.
 - Se inicia sesión en una ventana privada, para no entrar con la cuenta que ya esté abierta en el navegador.
+
+## La gráfica de GitHub
+
+- `Get-ContribucionesGitHub` lee `https://github.com/users/<usuario>/contributions`, el trozo de página que usa el propio perfil. Es público: sin token ni inicio de sesión, y por eso vale para cualquiera que descargue la app. La API oficial sí pide token.
+- GitHub no documenta esa página. Si cambia, la función da error en vez de enseñar ceros. El número de cada día está en su `<tool-tip>`, y el color, en `data-level`.
+- La cabecera `X-Requested-With` hace falta: sin ella, con un usuario que no existe .NET corta la conexión en vez de dar un 404. Las organizaciones también dan 404.
+- Los últimos 7 días mandan: van en grande y con su número. El año va al lado o, si el panel mide menos de 1000, debajo (`Set-FormaGitHub`).
+- GitHub cuenta los días con la hora universal: por la noche ya trae el de mañana, que no se enseña.
+- El color sale de la misma paleta que el de las cuentas. Con «Verde» se usan los tonos de GitHub; con los demás, mezclas con el fondo de la tarjeta (`Get-TonosGitHub`).
+- `Read-GitHub` la mira cada 15 minutos, con F5 y con «Actualizar usos». Si falla y ya había gráfica, se queda la última.
 
 ## Publicar una versión
 
@@ -90,4 +100,5 @@ Dibuja la ventana en una imagen, para ver el aspecto sin abrirla. Borra la image
 Variables para las pruebas:
 
 - `MORECLAUDES_CONFIG`: ruta de otro `cuentas.json`, para no tocar el de verdad.
+- `MORECLAUDES_GITHUB`: una página de contribuciones guardada, para no depender de internet.
 - `MORECLAUDES_NAVEGADOR` y `MORECLAUDES_PRIVADA`: otro navegador para el inicio de sesión y su opción de ventana privada.
